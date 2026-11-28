@@ -17,9 +17,7 @@ from urllib.request import Request, urlopen
 UNIPROT_API_BASE = "https://rest.uniprot.org"
 UNIPROT_SOURCE = "uniprot"
 UNIPROT_USER_AGENT = "protein3d-ppi/0.1 (+https://github.com/kakashianh/labs)"
-UNIPROT_FIELDS = (
-    "accession,protein_name,gene_names,organism_id,length,sequence"
-)
+UNIPROT_FIELDS = "accession,protein_name,gene_names,organism_id,length,sequence"
 
 
 class UniProtError(Exception):
@@ -269,9 +267,7 @@ class UniProtClient:
                 raise UniProtContractError("UniProt returned malformed JSON") from exc
             except (URLError, TimeoutError) as exc:
                 if attempt >= self.max_retries:
-                    raise UniProtRetryableError(
-                        "UniProt request failed after retries"
-                    ) from exc
+                    raise UniProtRetryableError("UniProt request failed after retries") from exc
                 delay = _retry_delay(None, attempt)
             time.sleep(delay)
         raise UniProtRetryableError("UniProt request exhausted retries")
