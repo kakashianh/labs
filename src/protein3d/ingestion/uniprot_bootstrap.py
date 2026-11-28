@@ -168,16 +168,25 @@ def _upsert_protein(
     provenance = dict(protein.provenance or {})
     previous_source = provenance.get("uniprot_reference_proteome")
     source_metadata = dict(previous_source) if isinstance(previous_source, dict) else {}
+    same_snapshot = source_metadata.get("source_version") == source_version
     next_source_metadata = {
         **source_metadata,
         "proteome_accession": proteome_accession,
         "taxonomy_id": entry.taxonomy_id,
         "source_version": source_version,
-        "release_date": release_date,
-        "retrieved_at": retrieved_at,
+        "release_date": release_date or source_metadata.get("release_date"),
+        "retrieved_at": (
+            source_metadata.get("retrieved_at", retrieved_at)
+            if same_snapshot
+            else retrieved_at
+        ),
         "protein_name": entry.protein_name or source_metadata.get("protein_name"),
         "gene_names": list(entry.gene_names) if entry.gene_names else source_metadata.get("gene_names", []),
-        "sequence_length": entry.sequence_length,
+        "sequence_length": (
+            entry.sequence_length
+            if entry.sequence_length is not None
+            else source_metadata.get("sequence_length")
+        ),
     }
     if next_source_metadata != source_metadata:
         provenance["uniprot_reference_proteome"] = next_source_metadata
