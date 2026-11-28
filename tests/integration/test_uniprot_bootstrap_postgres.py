@@ -18,7 +18,7 @@ from testcontainers.postgres import PostgresContainer  # type: ignore[import-unt
 
 from protein3d.config import Settings, get_settings
 from protein3d.ingestion.minio_storage import MinioObjectStore
-from protein3d.ingestion.uniprot import UniProtClient, UniProtPage
+from protein3d.ingestion.uniprot import UniProtClient, UniProtPage, UniProtRetryableError
 from protein3d.ingestion.uniprot_bootstrap import run_configured_bootstrap
 from protein3d.metadata.models import Artifact, DatasetRun, Protein, ProteinIdMapping
 
@@ -183,6 +183,83 @@ def test_uniprot_bootstrap_rejects_out_of_taxonomy_without_mapping(
                 manifest = json.loads((tmp_path / "rejected.jsonl").read_text().splitlines()[0])
                 assert manifest["status"] == "rejected"
                 assert manifest["reason"] == "out_of_taxonomy"
+        finally:
+            engine.dispose()
+            get_settings.cache_clear()
+
+
+class FailingAfterFirstPageClient:
+    def __init__(self, record: dict[str, object]) -> None:
+        self.record = record
+
+    def iter_pages(
+        self, _proteome: str, sample_limit: int | None = None
+    ) -> Iterator[UniProtPage]:
+        raw = json.dumps({"results": [self.record]}).encode()
+        yield UniProtPage(
+            records=(self.record,),  # type: ignore[arg-type]
+            raw_content=raw,
+            release="2026_03",
+            release_date="2026-03-01",
+            total_results=2,
+            next_url="https://rest.uniprot.org/uniprotkb/search?cursor=next",
+        )
+        raise UniProtRetryableError("simulated connection interruption")
+
+
+@pytest.mark.integration
+def test_partial_bootstrap_is_failed_and_can_be_resumed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with PostgresContainer("postgres:17.6-alpine", driver="psycopg") as postgres:
+        url = make_url(postgres.get_connection_url())
+        monkeypatch.setenv("PROTEIN3D_DATABASE_HOST", str(url.host))
+        monkeypatch.setenv("PROTEIN3D_DATABASE_PORT", str(url.port))
+        monkeypatch.setenv("PROTEIN3D_DATABASE_NAME", str(url.database))
+        monkeypatch.setenv("PROTEIN3D_DATABASE_USER", str(url.username))
+        monkeypatch.setenv("PROTEIN3D_DATABASE_PASSWORD", str(url.password))
+        get_settings.cache_clear()
+        command.upgrade(Config("alembic.ini"), "head")
+        engine = create_engine(get_settings().database_url)
+        store = FakeObjectStore()
+        settings = Settings(uniprot_sample_limit=10)
+        record = _entry("A0A000", "ACDE")
+        try:
+            with Session(engine, expire_on_commit=False) as session:
+                with pytest.raises(UniProtRetryableError, match="interruption"):
+                    run_configured_bootstrap(
+                        session,
+                        settings,
+                        tmp_path / "partial.jsonl",
+                        client=cast(
+                            UniProtClient, FailingAfterFirstPageClient(record)
+                        ),
+                        object_store=cast(MinioObjectStore, store),
+                    )
+
+                runs = session.scalars(
+                    select(DatasetRun).order_by(DatasetRun.created_at)
+                ).all()
+                assert len(runs) == 1
+                assert runs[0].status == "failed"
+                assert session.scalar(select(Protein)) is not None
+                assert session.scalar(select(ProteinIdMapping)) is not None
+
+                resumed = run_configured_bootstrap(
+                    session,
+                    settings,
+                    tmp_path / "resumed.jsonl",
+                    client=cast(
+                        UniProtClient, FakeUniProtClient([record], "2026_03")
+                    ),
+                    object_store=cast(MinioObjectStore, store),
+                )
+                assert resumed.inserted == 0
+                assert resumed.unchanged == 1
+                assert len(session.scalars(select(Protein)).all()) == 1
+                assert len(session.scalars(select(ProteinIdMapping)).all()) == 1
+                final_runs = session.scalars(select(DatasetRun)).all()
+                assert sorted(run.status for run in final_runs) == ["completed", "failed"]
         finally:
             engine.dispose()
             get_settings.cache_clear()
