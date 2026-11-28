@@ -197,7 +197,7 @@ class FailingAfterFirstPageClient:
     ) -> Iterator[UniProtPage]:
         raw = json.dumps({"results": [self.record]}).encode()
         yield UniProtPage(
-            records=(self.record,),  # type: ignore[arg-type]
+            records=(self.record,),
             raw_content=raw,
             release="2026_03",
             release_date="2026-03-01",
