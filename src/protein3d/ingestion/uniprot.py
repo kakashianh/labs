@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -265,7 +266,7 @@ class UniProtClient:
 
     def iter_pages(
         self, proteome_accession: str, sample_limit: int | None = None
-    ):
+    ) -> Iterator[UniProtPage]:
         """Yield pages in API order, stopping after the requested bounded sample."""
         if sample_limit is not None and sample_limit < 1:
             raise ValueError("sample_limit must be positive or None for the full proteome")
