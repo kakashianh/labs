@@ -75,7 +75,7 @@ Produce joinable mapping and annotation tables for Spark and ML preparation.
 ## 7. Cross-task handoff
 
 - **Upstream:** PP-10 canonical protein/annotation contracts; PP-12 configuration; PP-12A reference-proteome cohort; PP-14 STRING IDs.
-- **Consumers:** PP-13, PP-14, PP-16, PP-18, PP-20, PP-34
+- **Consumers:** PP-16, PP-18, PP-20, PP-34
 - **Handoff rule:** publish schemas, manifests, source release, and known limitations; notify consumers if any contract changes.
 
 ## 8. Completion notes
