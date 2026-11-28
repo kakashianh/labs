@@ -12,6 +12,7 @@ This is a one-time/bootstrap-capable source-ingestion task, not a replacement fo
 - **PP-10:** canonical protein contracts and opaque internal identity semantics.
 - **PP-11:** local PostgreSQL service through Docker Compose.
 - **PP-12:** existing PostgreSQL models/migrations, dataset-run lifecycle, typed configuration, and repositories.
+- **PP-16:** shared raw-zone, manifest, and validation conventions.
 - **UniProt:** official Reference Proteome data for Homo sapiens, taxonomy ID `9606`; default proteome accession `UP000005640` must be configurable and recorded as provenance.
 
 ### Ownership and identity rules
