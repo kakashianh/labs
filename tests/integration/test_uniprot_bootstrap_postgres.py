@@ -236,6 +236,7 @@ def test_partial_bootstrap_is_failed_and_can_be_resumed(
                 runs = session.scalars(select(DatasetRun).order_by(DatasetRun.created_at)).all()
                 assert len(runs) == 1
                 assert runs[0].status == "failed"
+                assert runs[0].provenance["manifest_uri"].endswith("manifest.partial.jsonl")
                 assert session.scalar(select(Protein)) is not None
                 assert session.scalar(select(ProteinIdMapping)) is not None
 
