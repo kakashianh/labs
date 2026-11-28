@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 from urllib.parse import parse_qs, urlparse
+from urllib.request import Request
 
 import pytest
 
@@ -99,8 +100,8 @@ def test_pagination_uses_link_header_and_honors_sample_limit(
 
     requested: list[str] = []
 
-    def fake_urlopen(request: object, timeout: float) -> FakeResponse:
-        requested.append(getattr(request, "full_url"))
+    def fake_urlopen(request: Request, timeout: float) -> FakeResponse:
+        requested.append(request.full_url)
         return FakeResponse()
 
     monkeypatch.setattr("protein3d.ingestion.uniprot.urlopen", fake_urlopen)
