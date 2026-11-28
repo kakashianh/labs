@@ -28,9 +28,7 @@ class FakeUniProtClient:
         self.records = records
         self.release = release
 
-    def iter_pages(
-        self, _proteome: str, sample_limit: int | None = None
-    ) -> Iterator[UniProtPage]:
+    def iter_pages(self, _proteome: str, sample_limit: int | None = None) -> Iterator[UniProtPage]:
         records = self.records[:sample_limit] if sample_limit is not None else self.records
         raw = json.dumps({"results": self.records}).encode()
         yield UniProtPage(
@@ -69,9 +67,7 @@ def _entry(accession: str = "P12345", sequence: str = "ACDE") -> dict[str, objec
     return {
         "primaryAccession": accession,
         "organism": {"taxonId": 9606},
-        "proteinDescription": {
-            "recommendedName": {"fullName": {"value": "Example protein"}}
-        },
+        "proteinDescription": {"recommendedName": {"fullName": {"value": "Example protein"}}},
         "genes": [{"geneName": {"value": "EXAMPLE"}}],
         "sequence": {"length": len(sequence), "value": sequence},
     }
