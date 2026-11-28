@@ -6,7 +6,7 @@ Create a consistent raw-data landing and validation layer for all crawlers befor
 
 ## 2. Scope, assumptions, and dependencies
 
-PP-10 source contracts; PP-11 storage services; PP-12 metadata/config; PP-13–PP-15 crawlers.
+PP-10 source contracts; PP-11 storage services; PP-12 metadata/config. PP-16 defines the shared raw-zone, manifest, and validation contracts before PP-13–PP-15 implement source-specific crawlers.
 
 Related plans: [PP-13](../PP-13%20Implement%20AlphaFold%20structure%20data%20crawler/plan.md) · [PP-14](../PP-14%20Implement%20STRING%20PPI%20data%20crawler/plan.md) · [PP-15](../PP-15%20Integrate%20UniProt%20ID%20mapping%20and%20Gene%20Ontology%20annotations/plan.md) · [PP-17](../PP-17%20Build%20Spark%20ingestion%20pipeline/plan.md) · [PP-20](../PP-20%20Generate%20protein%20master%20and%20PPI%20Parquet%20datasets/plan.md) · [PP-21](../PP-21%20Implement%20PDB%2FmmCIF%20structure%20parser/plan.md). Keep source versions, identifiers, and schemas consistent with these linked tasks.
 
@@ -73,7 +73,7 @@ Run all crawlers through common validation and publish quality summaries.
 
 ## 7. Cross-task handoff
 
-- **Upstream:** PP-10 source contracts; PP-11 storage services; PP-12 metadata/config; PP-13–PP-15 crawlers.
+- **Upstream:** PP-10 source contracts; PP-11 storage services; PP-12 metadata/config.
 - **Consumers:** PP-13, PP-14, PP-15, PP-17, PP-20, PP-21
 - **Handoff rule:** publish schemas, manifests, source release, and known limitations; notify consumers if any contract changes.
 
