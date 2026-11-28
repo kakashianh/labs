@@ -585,20 +585,50 @@ def run_configured_bootstrap(
         failed_run = session.get(DatasetRun, run.dataset_run_id)
         failed_job = session.get(Job, job.job_id)
         finished = datetime.now(UTC)
+        failure_provenance = {
+            **(failed_run.provenance if failed_run is not None else {}),
+            "source_version": source_version,
+            "release_date": release_date,
+            "total_results": total_results,
+            **counters,
+            "manifest_path": str(manifest_path),
+            "raw_pages": raw_pages,
+            "failure": f"{type(exc).__name__}: {exc}",
+        }
+        if manifest_path.exists() and manifest_path.stat().st_size > 0:
+            try:
+                with TemporaryDirectory(prefix="protein3d-uniprot-failed-") as temp_dir:
+                    partial_uri, partial_checksum = _upload_bytes(
+                        manifest_path.read_bytes(),
+                        object_key=(
+                            f"raw/uniprot_reference_proteome/{proteome}/runs/"
+                            f"{run.dataset_run_id}/manifest.partial.jsonl"
+                        ),
+                        content_type="application/x-ndjson",
+                        artifact_format="jsonl",
+                        store=store,
+                        storage=artifact_storage,
+                        session=session,
+                        dataset_run_id=run.dataset_run_id,
+                        job_id=job.job_id,
+                        source_version=source_version,
+                        temp_root=Path(temp_dir),
+                    )
+                failure_provenance["manifest_uri"] = partial_uri
+                failure_provenance["manifest_sha256"] = partial_checksum
+            except Exception as manifest_exc:
+                session.rollback()
+                failed_run = session.get(DatasetRun, run.dataset_run_id)
+                failed_job = session.get(Job, job.job_id)
+                failure_provenance["manifest_upload_failure"] = (
+                    f"{type(manifest_exc).__name__}: {manifest_exc}"
+                )
+
         if failed_run is not None:
             failed_run.source_version = source_version
             failed_run.status = DatasetStatus.FAILED.value
             failed_run.finished_at = finished
-            failed_run.provenance = {
-                **failed_run.provenance,
-                "source_version": source_version,
-                "release_date": release_date,
-                "total_results": total_results,
-                **counters,
-                "manifest_path": str(manifest_path),
-                "raw_pages": raw_pages,
-                "failure": f"{type(exc).__name__}: {exc}",
-            }
+            failed_run.provenance = failure_provenance
         if failed_job is not None:
             failed_job.status = JobStatus.FAILED.value
             failed_job.error_summary = f"{type(exc).__name__}: {exc}"
