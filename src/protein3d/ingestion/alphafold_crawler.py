@@ -319,6 +319,12 @@ def run_configured_crawl(
     if limit < 1 or limit > 10_000:
         raise ValueError("sample_limit must be between 1 and 10000")
     candidates = select_candidates(session, settings.alphafold_taxonomy_id, limit)
+    if not candidates:
+        raise RuntimeError(
+            "No eligible proteins are registered for AlphaFold crawling. "
+            "Run `protein3d uniprot-bootstrap` first and verify resolved UniProt mappings "
+            f"for taxonomy_id={settings.alphafold_taxonomy_id}."
+        )
     run = DatasetRun(
         dataset_name="alphafold_structures",
         dataset_type="structure_crawl",
