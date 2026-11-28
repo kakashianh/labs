@@ -275,8 +275,8 @@ def _upload_bytes(
     store: MinioObjectStore,
     storage: S3ArtifactStorage,
     session: Session,
-    dataset_run_id: uuid.UUID,
-    job_id: uuid.UUID,
+    dataset_run_id: uuid.UUID | None,
+    job_id: uuid.UUID | None,
     source_version: str | None,
     temp_root: Path,
 ) -> tuple[str, str]:
