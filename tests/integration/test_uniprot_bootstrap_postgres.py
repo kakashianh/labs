@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
 from collections.abc import Iterator
+from pathlib import Path
 from typing import cast
 
 import pytest
@@ -116,8 +116,8 @@ def test_uniprot_bootstrap_is_idempotent_and_reuses_internal_uuid(
                     session,
                     settings,
                     tmp_path / "second.jsonl",
-                    client=cast(object, FakeUniProtClient([_entry()], "2026_01")),
-                    object_store=cast(object, store),
+                    client=cast(UniProtClient, FakeUniProtClient([_entry()], "2026_01")),
+                    object_store=cast(MinioObjectStore, store),
                 )
                 assert second.inserted == 0
                 assert second.unchanged == 1
