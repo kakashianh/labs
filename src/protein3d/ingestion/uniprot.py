@@ -319,4 +319,6 @@ class UniProtClient:
             or parsed.username
             or parsed.password
         ):
-            raise UniProtContractError("UniProt pagination link escaped the configured HTTPS origin")
+            raise UniProtContractError(
+                "UniProt pagination link escaped the configured HTTPS origin"
+            )
