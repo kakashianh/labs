@@ -20,7 +20,6 @@ from protein3d.ingestion.uniprot import (
     UNIPROT_SOURCE,
     UniProtClient,
     UniProtContractError,
-    UniProtError,
     UniProtProtein,
     UniProtRejectedRecord,
     parse_uniprot_entry,
