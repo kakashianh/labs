@@ -21,9 +21,7 @@ def valid_entry(**overrides: Any) -> dict[str, Any]:
     entry: dict[str, Any] = {
         "primaryAccession": "P12345",
         "organism": {"taxonId": 9606},
-        "proteinDescription": {
-            "recommendedName": {"fullName": {"value": "Example protein"}}
-        },
+        "proteinDescription": {"recommendedName": {"fullName": {"value": "Example protein"}}},
         "genes": [{"geneName": {"value": "EXAMPLE"}}, {"geneName": {"value": "EX2"}}],
         "sequence": {"length": 4, "value": "ACDE"},
     }
