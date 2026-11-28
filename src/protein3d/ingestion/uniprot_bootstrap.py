@@ -183,7 +183,11 @@ def _upsert_protein(
             else retrieved_at
         ),
         "protein_name": entry.protein_name or source_metadata.get("protein_name"),
-        "gene_names": list(entry.gene_names) if entry.gene_names else source_metadata.get("gene_names", []),
+        "gene_names": (
+            list(entry.gene_names)
+            if entry.gene_names
+            else source_metadata.get("gene_names", [])
+        ),
         "sequence_length": (
             entry.sequence_length
             if entry.sequence_length is not None
@@ -530,7 +534,8 @@ def run_configured_bootstrap(
 
             if limit is None and total_results is None:
                 raise UniProtContractError(
-                    "UniProt omitted X-Total-Results; refusing to mark a full-proteome import complete"
+                    "UniProt omitted X-Total-Results; refusing to mark a full-proteome "
+                    "import complete"
                 )
             if limit is None and total_results is not None:
                 if counters["source_rows"] != total_results:
