@@ -32,7 +32,7 @@ class FakeUniProtClient:
         records = self.records[:sample_limit] if sample_limit is not None else self.records
         raw = json.dumps({"results": self.records}).encode()
         yield UniProtPage(
-            records=tuple(records),  # type: ignore[arg-type]
+            records=tuple(records),
             raw_content=raw,
             release=self.release,
             release_date="2026-01-14",
