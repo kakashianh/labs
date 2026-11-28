@@ -35,3 +35,13 @@ def test_sanitized_settings_redact_credentials() -> None:
 def test_invalid_database_port_is_rejected() -> None:
     with pytest.raises(ValidationError):
         Settings(database_port=70000)
+
+
+@pytest.mark.unit
+def test_uniprot_bootstrap_settings_have_safe_human_defaults() -> None:
+    settings = Settings()
+    assert settings.uniprot_api_base_url == "https://rest.uniprot.org"
+    assert settings.uniprot_proteome_accession == "UP000005640"
+    assert settings.uniprot_taxonomy_id == 9606
+    assert settings.uniprot_sample_limit == 10
+    assert settings.uniprot_page_size == 500
