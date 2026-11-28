@@ -12,7 +12,7 @@ This task establishes stable contracts for downstream ingestion, processing, sea
 - PP-10 defines architecture, ownership, and data contracts.
 - PP-11 provides local PostgreSQL and MinIO services through Docker Compose.
 
-**Related plans:** [PP-10](../PP-10%20Design%20project%20architecture%20and%20module%20structure/plan.md) · [PP-11](../PP-11%20Configure%20Docker%20Compose%20infrastructure/plan.md) · [PP-13](../PP-13%20Implement%20AlphaFold%20structure%20data%20crawler/plan.md) · [PP-16](../PP-16%20Implement%20ingestion%20validation%20and%20raw%20data%20management/plan.md) · [PP-17](../PP-17%20Build%20Spark%20ingestion%20pipeline/plan.md) · [PP-20](../PP-20%20Generate%20protein%20master%20and%20PPI%20Parquet%20datasets/plan.md) · [PP-39](../PP-39%20Implement%20protein%20search%20and%20detail%20REST%20APIs/plan.md) · [PP-42](../PP-42%20Integrate%20prediction%20results%20and%20perform%20end-to-end%20testing/plan.md).
+**Related plans:** [PP-10](../PP-10%20Design%20project%20architecture%20and%20module%20structure/plan.md) · [PP-11](../PP-11%20Configure%20Docker%20Compose%20infrastructure/plan.md) · [PP-12A](../PP-12A%20Bootstrap%20human%20protein%20cohort%20from%20UniProt%20Reference%20Proteome/plan.md) · [PP-13](../PP-13%20Implement%20AlphaFold%20structure%20data%20crawler/plan.md) · [PP-16](../PP-16%20Implement%20ingestion%20validation%20and%20raw%20data%20management/plan.md) · [PP-17](../PP-17%20Build%20Spark%20ingestion%20pipeline/plan.md) · [PP-20](../PP-20%20Generate%20protein%20master%20and%20PPI%20Parquet%20datasets/plan.md) · [PP-39](../PP-39%20Implement%20protein%20search%20and%20detail%20REST%20APIs/plan.md) · [PP-42](../PP-42%20Integrate%20prediction%20results%20and%20perform%20end-to-end%20testing/plan.md).
 
 ### 2.1 Ownership boundaries
 
@@ -219,7 +219,7 @@ Connect the application persistence layer to PP-11 infrastructure without taking
 ## 7. Cross-task links
 
 - **Upstream:** PP-10 owns shared architecture/data contracts; PP-11 owns Compose infrastructure and service topology.
-- **Downstream:** PP-13–PP-16 consume protein identity, external mappings, structure metadata, and artifact references; PP-17–PP-20 consume dataset/run and artifact contracts; PP-39–PP-42 consume stable protein identifiers and metadata interfaces.
+- **Downstream:** PP-12A bootstraps initial protein identity/mappings using this schema; PP-13–PP-16 consume protein identity, external mappings, structure metadata, and artifact references; PP-17–PP-20 consume dataset/run and artifact contracts; PP-39–PP-42 consume stable protein identifiers and metadata interfaces.
 - **Rule:** consume upstream outputs as defined. Do not silently redefine shared identifiers, schemas, storage ownership, or configuration. If a shared contract must change, update the owning plan and affected consumers in the same change set.
 
 ## 8. Completion notes
