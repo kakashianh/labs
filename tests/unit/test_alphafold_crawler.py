@@ -160,3 +160,23 @@ def test_crawler_manifest_distinguishes_retryable_and_permanent_api_failures(
         "retryable_failure",
         "permanent_failure",
     ]
+
+
+@pytest.mark.unit
+def test_configured_crawl_fails_fast_when_bootstrap_cohort_is_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from protein3d.config import Settings
+    from protein3d.ingestion.alphafold_crawler import run_configured_crawl
+
+    session = MagicMock()
+    monkeypatch.setattr(
+        "protein3d.ingestion.alphafold_crawler.select_candidates", lambda *_args: []
+    )
+    with pytest.raises(RuntimeError, match="uniprot-bootstrap"):
+        run_configured_crawl(
+            cast(Session, session),
+            Settings(),
+            tmp_path / "empty.jsonl",
+        )
+    session.add.assert_not_called()
