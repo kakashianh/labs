@@ -6,7 +6,7 @@ Resolve external protein identifiers to canonical UniProt accessions and collect
 
 ## 2. Scope, assumptions, and dependencies
 
-PP-10 canonical protein/annotation contracts; PP-12 configuration; PP-14 STRING IDs.
+PP-10 canonical protein/annotation contracts; PP-12 configuration; PP-12A canonical human protein cohort; PP-14 STRING IDs.
 
 Related plans: [PP-13](../PP-13%20Implement%20AlphaFold%20structure%20data%20crawler/plan.md) · [PP-14](../PP-14%20Implement%20STRING%20PPI%20data%20crawler/plan.md) · [PP-16](../PP-16%20Implement%20ingestion%20validation%20and%20raw%20data%20management/plan.md) · [PP-18](../PP-18%20Normalize%20protein%20identifiers%20and%20integrate%20biological%20datasets/plan.md) · [PP-20](../PP-20%20Generate%20protein%20master%20and%20PPI%20Parquet%20datasets/plan.md) · [PP-34](../PP-34%20Prepare%20multi-label%20protein%20function%20prediction%20dataset/plan.md). Keep source versions, identifiers, and schemas consistent with these linked tasks.
 
@@ -14,7 +14,7 @@ Related plans: [PP-13](../PP-13%20Implement%20AlphaFold%20structure%20data%20cra
 
 ### Step 1 — Define canonical identifier strategy
 
-Use the project-owned `protein_id` UUID as the internal primary key. Treat UniProt accession as the canonical external/business identifier stored in `protein_id_mappings`; STRING, Ensembl, and other provider IDs remain external mappings. Resolve each source identifier to `protein_id` before persisting relational associations.
+Use the project-owned `protein_id` UUID as the internal primary key. PP-12A owns initial creation of the human reference-proteome cohort and its resolved UniProt accession mappings. This task must reuse those UUIDs rather than create duplicate protein rows. Treat UniProt accession as the canonical external/business identifier stored in `protein_id_mappings`; STRING, Ensembl, and other provider IDs remain external mappings. Resolve each source identifier to the existing `protein_id` before persisting relational associations. Preserve records that cannot be mapped into the cohort as explicit unresolved/ambiguous/out-of-cohort outcomes; do not silently expand the cohort.
 
 **To-do**
 - [ ] Define accession normalization and isoform handling while preserving the opaque internal UUID
@@ -74,7 +74,7 @@ Produce joinable mapping and annotation tables for Spark and ML preparation.
 
 ## 7. Cross-task handoff
 
-- **Upstream:** PP-10 canonical protein/annotation contracts; PP-12 configuration; PP-14 STRING IDs.
+- **Upstream:** PP-10 canonical protein/annotation contracts; PP-12 configuration; PP-12A reference-proteome cohort; PP-14 STRING IDs.
 - **Consumers:** PP-13, PP-14, PP-16, PP-18, PP-20, PP-34
 - **Handoff rule:** publish schemas, manifests, source release, and known limitations; notify consumers if any contract changes.
 
