@@ -455,6 +455,7 @@ def run_configured_bootstrap(
                     )
                     raw_pages.append({"uri": page_uri, "sha256": stored_page_checksum})
                     page_manifest: list[dict[str, Any]] = []
+                    validated_entries: list[UniProtProtein] = []
                     for raw_record in page.records:
                         raw_accession = raw_record.get("primaryAccession")
                         try:
@@ -497,6 +498,10 @@ def run_configured_bootstrap(
                             )
                             continue
                         seen[entry.accession] = entry
+                        validated_entries.append(entry)
+
+                    # Only persist after every source row in this page has been validated.
+                    for entry in validated_entries:
                         protein_id, outcome, mapping_outcome = _upsert_protein(
                             session,
                             entry,
