@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from collections.abc import Iterator
 from typing import cast
 
 import pytest
@@ -16,7 +17,8 @@ from sqlalchemy.orm import Session
 from testcontainers.postgres import PostgresContainer  # type: ignore[import-untyped]
 
 from protein3d.config import Settings, get_settings
-from protein3d.ingestion.uniprot import UniProtPage
+from protein3d.ingestion.minio_storage import MinioObjectStore
+from protein3d.ingestion.uniprot import UniProtClient, UniProtPage
 from protein3d.ingestion.uniprot_bootstrap import run_configured_bootstrap
 from protein3d.metadata.models import Artifact, DatasetRun, Protein, ProteinIdMapping
 
@@ -26,7 +28,9 @@ class FakeUniProtClient:
         self.records = records
         self.release = release
 
-    def iter_pages(self, _proteome: str, sample_limit: int | None = None):
+    def iter_pages(
+        self, _proteome: str, sample_limit: int | None = None
+    ) -> Iterator[UniProtPage]:
         records = self.records[:sample_limit] if sample_limit is not None else self.records
         raw = json.dumps({"results": self.records}).encode()
         yield UniProtPage(
@@ -97,8 +101,8 @@ def test_uniprot_bootstrap_is_idempotent_and_reuses_internal_uuid(
                     session,
                     settings,
                     tmp_path / "first.jsonl",
-                    client=cast(object, FakeUniProtClient([_entry()], "2026_01")),
-                    object_store=cast(object, store),
+                    client=cast(UniProtClient, FakeUniProtClient([_entry()], "2026_01")),
+                    object_store=cast(MinioObjectStore, store),
                 )
                 assert first.inserted == 1
                 assert first.mappings_inserted == 1
@@ -123,8 +127,10 @@ def test_uniprot_bootstrap_is_idempotent_and_reuses_internal_uuid(
                     session,
                     settings,
                     tmp_path / "third.jsonl",
-                    client=cast(object, FakeUniProtClient([_entry(sequence="ACDF")], "2026_02")),
-                    object_store=cast(object, store),
+                    client=cast(
+                        UniProtClient, FakeUniProtClient([_entry(sequence="ACDF")], "2026_02")
+                    ),
+                    object_store=cast(MinioObjectStore, store),
                 )
                 assert third.updated == 1
                 assert third.mappings_inserted == 1
@@ -171,8 +177,8 @@ def test_uniprot_bootstrap_rejects_out_of_taxonomy_without_mapping(
                     session,
                     Settings(uniprot_sample_limit=10),
                     tmp_path / "rejected.jsonl",
-                    client=cast(object, FakeUniProtClient([record], "2026_01")),
-                    object_store=cast(object, FakeObjectStore()),
+                    client=cast(UniProtClient, FakeUniProtClient([record], "2026_01")),
+                    object_store=cast(MinioObjectStore, FakeObjectStore()),
                 )
                 assert summary.rejected == 1
                 assert summary.inserted == 0
