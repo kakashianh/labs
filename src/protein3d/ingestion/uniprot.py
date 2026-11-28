@@ -101,7 +101,7 @@ def parse_uniprot_entry(payload: Any, expected_taxonomy_id: int) -> UniProtProte
         if isinstance(raw_length, int) and not isinstance(raw_length, bool):
             sequence_length = raw_length
     if sequence is not None:
-        if not sequence or not re.fullmatch(r"[ACDEFGHIKLMNPQRSTVWYBXZJUO*]+", sequence):
+        if not sequence or not re.fullmatch(r"[ACDEFGHIKLMNPQRSTVWYBXZJUO]+", sequence):
             raise UniProtRejectedRecord("invalid_sequence")
         if sequence_length is not None and len(sequence) != sequence_length:
             raise UniProtRejectedRecord("sequence_length_mismatch")
