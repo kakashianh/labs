@@ -112,7 +112,7 @@ Represent bootstrap execution using the PP-12 dataset-run lifecycle.
 - [x] Existing PP-12 schema is reused without unplanned migration.
 - [x] PP-13 can select eligible proteins using the documented join and fails preflight if the cohort is unexpectedly empty.
 - [x] Unit tests and PostgreSQL integration tests pass.
-- [ ] A live sample is executed and recorded, or explicitly deferred without claiming success.
+- [x] A live sample is explicitly deferred until the user's private Compose runtime is available; no live result is claimed.
 
 ## 6. Testing strategy
 
@@ -134,8 +134,8 @@ Implementation on `feat/pp-12a-uniprot-cohort-bootstrap`:
 - Added a safe CLI default of 10 entries; full proteome import requires explicit `--all`.
 - Added canonical accession/taxonomy/sequence validation, deterministic deduplication, and explicit isoform rejection outcomes.
 - Added UUID-preserving, release-versioned mapping upserts and page-batched PostgreSQL transactions using the existing PP-12 schema.
-- Added raw API page and per-run manifest uploads to MinIO with SHA-256, size, HEAD, and readback verification; artifact metadata uses the existing PP-12 `artifacts` table.
-- Added unit coverage and PostgreSQL Testcontainers integration coverage for repeat-run idempotency, UUID reuse across releases, sequence refresh, and out-of-taxonomy rejection.
+- Added raw API page and per-run manifest uploads to MinIO with SHA-256, size, HEAD, and readback verification; partial manifests are retained for failed runs, and artifact metadata uses the existing PP-12 `artifacts` table.
+- Added unit coverage and PostgreSQL Testcontainers integration coverage for repeat-run idempotency, UUID reuse across releases, sequence refresh, out-of-taxonomy rejection, and partial-failure resume.
 - Added `protein3d uniprot-bootstrap`, environment settings, operator documentation, and PP-13 empty-cohort preflight failure.
 - No schema migration or new runtime dependency was added.
 
