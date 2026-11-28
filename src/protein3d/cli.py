@@ -107,9 +107,6 @@ def _run_alphafold_crawl(sample_limit: int | None, manifest: Path | None) -> int
         engine.dispose()
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
-
 
 def _run_uniprot_bootstrap(
     sample_limit: int | None,
@@ -154,3 +151,7 @@ def _run_uniprot_bootstrap(
         return 0
     finally:
         engine.dispose()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
