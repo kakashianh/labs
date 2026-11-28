@@ -426,13 +426,9 @@ def run_configured_bootstrap(
                             raise UniProtContractError(
                                 f"UniProt returned no entries for proteome {proteome}"
                             )
-                    elif (
-                        source_version
-                        and page.release
-                        and source_version != page.release
-                    ):
+                    elif page.release != source_version:
                         raise UniProtContractError(
-                            "UniProt release changed while paginating the same cohort"
+                            "UniProt release header changed or disappeared while paginating"
                         )
                     source_version = source_version or page.release
                     release_date = release_date or page.release_date
