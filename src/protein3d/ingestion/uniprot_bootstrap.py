@@ -120,6 +120,7 @@ def _upsert_protein(
     protein: Protein | None = (
         session.get(Protein, protein_id) if protein_id is not None else None
     )
+    created = False
     if protein is None:
         candidates = session.scalars(
             select(Protein).where(Protein.canonical_accession == entry.accession)
@@ -141,6 +142,7 @@ def _upsert_protein(
             session.add(protein)
             session.flush()
             protein_id = protein.protein_id
+            created = True
 
     if protein.organism_id not in (None, str(entry.taxonomy_id)):
         raise UniProtContractError(
@@ -210,7 +212,8 @@ def _upsert_protein(
         )
         mapping_inserted = "updated"
 
-    return protein_id, ("updated" if changed else "unchanged"), mapping_inserted
+    outcome = "inserted" if created else ("updated" if changed else "unchanged")
+    return protein_id, outcome, mapping_inserted
 
 
 def _upsert_artifact(
@@ -302,6 +305,7 @@ def run_configured_bootstrap(
     manifest_path: Path,
     *,
     sample_limit: int | None = None,
+    all_records: bool = False,
     proteome_accession: str | None = None,
     taxonomy_id: int | None = None,
     client: UniProtClient | None = None,
@@ -310,7 +314,9 @@ def run_configured_bootstrap(
     """Download a bounded/full UniProt cohort and persist it with PP-12 contracts."""
     proteome = proteome_accession or settings.uniprot_proteome_accession
     taxon = taxonomy_id if taxonomy_id is not None else settings.uniprot_taxonomy_id
-    limit = settings.uniprot_sample_limit if sample_limit is ... else sample_limit
+    if all_records and sample_limit is not None:
+        raise ValueError("Choose either all_records or sample_limit, not both")
+    limit = None if all_records else (sample_limit or settings.uniprot_sample_limit)
     if limit is not None and limit < 1:
         raise ValueError("sample_limit must be positive or None for the full proteome")
     if not proteome.startswith("UP") or taxon < 1:
