@@ -14,8 +14,7 @@ The crawler is a source-ingestion component only. It does not parse structures, 
 - **PP-11:** local Docker Compose infrastructure, especially MinIO.
 - **PP-12:** PostgreSQL models/migrations, typed configuration, artifact URI contract, and storage adapter.
 - **PP-12A:** Initial human protein cohort and resolved UniProt accession mappings must be bootstrapped before the crawler runs.
-- **PP-16:** ingestion validation and raw-data manifest conventions.
-- **PP-21:** downstream mmCIF parsing and protein-chain association.
+- **PP-16:** shared ingestion validation and raw-data manifest conventions (implemented as a foundation before source crawlers).
 
 ### Cohort and identity rules
 
@@ -162,7 +161,7 @@ Publish the operational and data contracts required by PP-16 and PP-21.
 ## 7. Cross-task handoff
 
 - **Upstream:** PP-10 contracts; PP-11 MinIO runtime; PP-12 metadata/config; PP-12A human protein cohort bootstrap; PP-16 manifest/validation conventions.
-- **Consumers:** PP-16 ingestion validation and raw-data management; PP-21 mmCIF parser.
+- **Consumers:** PP-21 mmCIF parser; PP-16 consumes the published manifest and applies the shared raw-data validation conventions.
 - **Handoff rule:** publish stable manifest and artifact metadata semantics, source release/provenance, and known limitations. PP-21 owns coordinate parsing and chain association; PP-16 owns downstream raw-data quality validation.
 
 ## 8. Completion notes
