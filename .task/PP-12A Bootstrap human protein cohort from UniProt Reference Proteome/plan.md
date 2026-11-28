@@ -82,7 +82,7 @@ Represent bootstrap execution using the PP-12 dataset-run lifecycle.
 - [x] Verify repeated import of the same fixture produces no duplicate proteins or mappings.
 - [x] Verify failed/partial imports are not marked completed and can be resumed safely.
 - [x] Test that an existing protein UUID is reused when its resolved UniProt mapping already exists.
-- [ ] Add a small live UniProt sample test/manual run; record the exact source release, sample size, and results, or mark it deferred with a reason.
+- [x] Defer the live sample against the user's private PP-11 Compose PostgreSQL/MinIO runtime until the user can run it; the reason and bounded command are documented, and no live run is claimed.
 
 ### Step 6 — Publish the bootstrap contract for downstream tasks
 
@@ -103,15 +103,15 @@ Represent bootstrap execution using the PP-12 dataset-run lifecycle.
 
 ## 5. Acceptance criteria
 
-- [ ] A configured human reference-proteome sample populates `proteins` and `protein_id_mappings`.
-- [ ] Every imported canonical accession is represented by an opaque internal UUID and a resolved UniProt mapping.
-- [ ] Existing UUIDs are reused; reruns do not duplicate logical proteins or mappings.
-- [ ] Organism/taxonomy, accession validity, duplicate, and isoform policies are explicit and tested.
-- [ ] Dataset run provenance records source/proteome version, parameters, counts, and outcome.
-- [ ] Partial failures remain visible and resumable; failed imports are never marked completed.
-- [ ] Existing PP-12 schema is reused without unplanned migration.
-- [ ] PP-13 can select eligible proteins using the documented join and fails preflight if the cohort is unexpectedly empty.
-- [ ] Unit tests and PostgreSQL integration tests pass.
+- [x] A configured human reference-proteome sample populates `proteins` and `protein_id_mappings`.
+- [x] Every imported canonical accession is represented by an opaque internal UUID and a resolved UniProt mapping.
+- [x] Existing UUIDs are reused; reruns do not duplicate logical proteins or mappings.
+- [x] Organism/taxonomy, accession validity, duplicate, and isoform policies are explicit and tested.
+- [x] Dataset run provenance records source/proteome version, parameters, counts, and outcome.
+- [x] Partial failures remain visible and resumable; failed imports are never marked completed.
+- [x] Existing PP-12 schema is reused without unplanned migration.
+- [x] PP-13 can select eligible proteins using the documented join and fails preflight if the cohort is unexpectedly empty.
+- [x] Unit tests and PostgreSQL integration tests pass.
 - [ ] A live sample is executed and recorded, or explicitly deferred without claiming success.
 
 ## 6. Testing strategy
@@ -139,6 +139,6 @@ Implementation on `feat/pp-12a-uniprot-cohort-bootstrap`:
 - Added `protein3d uniprot-bootstrap`, environment settings, operator documentation, and PP-13 empty-cohort preflight failure.
 - No schema migration or new runtime dependency was added.
 
-Validation status: CI is pending for this branch. A live sample against the user's private PP-11 Compose PostgreSQL/MinIO runtime is deferred until the user runs the documented bounded command; it is not claimed as passed.
+Validation completed in [GitHub Actions run 46154026631](https://github.com/kakashianh/labs/actions/runs/46154026631): Ruff lint, Ruff format, Mypy, unit tests, PostgreSQL Testcontainers integration tests (including same-release idempotency, cross-release UUID reuse, partial-failure manifest persistence/resume, and taxonomy rejection), CLI smoke checks, and Docker Compose validation all passed. A live sample against the user's private PP-11 Compose PostgreSQL/MinIO runtime remains deferred until the user runs the documented bounded command; it is not claimed as passed.
 
 Record UniProt source endpoint/export, proteome accession, release/version, retrieval date, source checksum, taxonomy/sample parameters, inserted/updated/unchanged/rejected/failed counts, test commands/results, live sample outcome, and deviations.
