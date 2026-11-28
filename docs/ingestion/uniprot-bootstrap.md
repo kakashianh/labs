@@ -69,7 +69,7 @@ uv run --locked protein3d uniprot-bootstrap \\
   --sample-limit 100
 \`\`\`
 
-The command creates a \`dataset_runs\` row (\`uniprot_reference_proteome\`) and a linked \`jobs\` row. Page writes are committed in bounded transactions. If a later page fails, the dataset run is marked failed while earlier committed pages remain safe to re-run; the next run reuses existing identities and mappings.
+The command creates a \`dataset_runs\` row (\`uniprot_reference_proteome\`) and a linked \`jobs\` row. Page writes are committed in bounded transactions. If a later page fails, the dataset run is marked failed, committed pages remain safe to re-run, and the partial JSONL manifest is retained in MinIO as `manifest.partial.jsonl` when storage is available. The next run reuses existing identities and mappings.
 
 ## Output and validation
 
