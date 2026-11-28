@@ -233,9 +233,7 @@ def test_partial_bootstrap_is_failed_and_can_be_resumed(
                         object_store=cast(MinioObjectStore, store),
                     )
 
-                runs = session.scalars(
-                    select(DatasetRun).order_by(DatasetRun.created_at)
-                ).all()
+                runs = session.scalars(select(DatasetRun).order_by(DatasetRun.created_at)).all()
                 assert len(runs) == 1
                 assert runs[0].status == "failed"
                 assert session.scalar(select(Protein)) is not None
