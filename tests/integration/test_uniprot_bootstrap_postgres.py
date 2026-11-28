@@ -192,9 +192,7 @@ class FailingAfterFirstPageClient:
     def __init__(self, record: dict[str, object]) -> None:
         self.record = record
 
-    def iter_pages(
-        self, _proteome: str, sample_limit: int | None = None
-    ) -> Iterator[UniProtPage]:
+    def iter_pages(self, _proteome: str, sample_limit: int | None = None) -> Iterator[UniProtPage]:
         raw = json.dumps({"results": [self.record]}).encode()
         yield UniProtPage(
             records=(self.record,),
@@ -231,9 +229,7 @@ def test_partial_bootstrap_is_failed_and_can_be_resumed(
                         session,
                         settings,
                         tmp_path / "partial.jsonl",
-                        client=cast(
-                            UniProtClient, FailingAfterFirstPageClient(record)
-                        ),
+                        client=cast(UniProtClient, FailingAfterFirstPageClient(record)),
                         object_store=cast(MinioObjectStore, store),
                     )
 
@@ -249,9 +245,7 @@ def test_partial_bootstrap_is_failed_and_can_be_resumed(
                     session,
                     settings,
                     tmp_path / "resumed.jsonl",
-                    client=cast(
-                        UniProtClient, FakeUniProtClient([record], "2026_03")
-                    ),
+                    client=cast(UniProtClient, FakeUniProtClient([record], "2026_03")),
                     object_store=cast(MinioObjectStore, store),
                 )
                 assert resumed.inserted == 0
