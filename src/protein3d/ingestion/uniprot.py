@@ -190,15 +190,18 @@ class UniProtClient:
         self.page_size = page_size
         self.user_agent = user_agent
 
-    def initial_url(self, proteome_accession: str) -> str:
+    def initial_url(self, proteome_accession: str, page_size: int | None = None) -> str:
         if not re.fullmatch(r"UP[0-9]{9}", proteome_accession):
             raise ValueError("Invalid UniProt proteome accession")
+        requested_page_size = page_size if page_size is not None else self.page_size
+        if requested_page_size < 1 or requested_page_size > self.page_size:
+            raise ValueError("requested page_size must be between 1 and configured page_size")
         query = urlencode(
             {
                 "query": f"proteome:{proteome_accession}",
                 "format": "json",
                 "fields": UNIPROT_FIELDS,
-                "size": str(self.page_size),
+                "size": str(requested_page_size),
                 "sort": "accession asc",
             }
         )
@@ -270,9 +273,14 @@ class UniProtClient:
         """Yield pages in API order, stopping after the requested bounded sample."""
         if sample_limit is not None and sample_limit < 1:
             raise ValueError("sample_limit must be positive or None for the full proteome")
-        url: str | None = self.initial_url(proteome_accession)
+        requested_size = min(self.page_size, sample_limit) if sample_limit is not None else None
+        url: str | None = self.initial_url(proteome_accession, page_size=requested_size)
         yielded = 0
+        visited: set[str] = set()
         while url is not None:
+            if url in visited:
+                raise UniProtContractError("UniProt pagination returned a repeated next-page URL")
+            visited.add(url)
             page = self.fetch_page(url)
             if sample_limit is not None:
                 remaining = sample_limit - yielded
