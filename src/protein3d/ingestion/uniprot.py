@@ -185,6 +185,15 @@ class UniProtClient:
         if page_size < 1 or page_size > 500:
             raise ValueError("UniProt page_size must be between 1 and 500")
         self.base_url = base_url.rstrip("/")
+        parsed_base = urlsplit(self.base_url)
+        if (
+            parsed_base.scheme != "https"
+            or not parsed_base.hostname
+            or parsed_base.username
+            or parsed_base.password
+            or parsed_base.path not in ("", "/")
+        ):
+            raise ValueError("UniProt API base URL must be an HTTPS origin without credentials")
         self.timeout_seconds = timeout_seconds
         self.max_retries = max_retries
         self.page_size = page_size
@@ -304,5 +313,10 @@ class UniProtClient:
     def _validate_url(self, url: str) -> None:
         parsed = urlsplit(url)
         base = urlsplit(self.base_url)
-        if parsed.scheme != "https" or parsed.hostname != base.hostname:
-            raise UniProtContractError("UniProt pagination link escaped the configured HTTPS host")
+        if (
+            parsed.scheme != "https"
+            or (parsed.hostname, parsed.port) != (base.hostname, base.port)
+            or parsed.username
+            or parsed.password
+        ):
+            raise UniProtContractError("UniProt pagination link escaped the configured HTTPS origin")
