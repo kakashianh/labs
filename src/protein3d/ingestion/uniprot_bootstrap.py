@@ -134,13 +134,13 @@ def _upsert_protein(
             protein_id = protein.protein_id
         else:
             protein = Protein(
+                protein_id=uuid.uuid4(),
                 canonical_accession=entry.accession,
                 organism_id=str(entry.taxonomy_id),
                 sequence=entry.sequence,
                 provenance={},
             )
             session.add(protein)
-            session.flush()
             protein_id = protein.protein_id
             created = True
 
@@ -199,7 +199,7 @@ def _upsert_protein(
     mapping_inserted = "unchanged"
     if exact_mapping is None:
         exact_mapping = ProteinIdMapping(
-            protein_id=protein_id,
+            protein=protein,
             source=UNIPROT_SOURCE,
             source_id=entry.accession,
             source_version=source_version,
@@ -216,7 +216,7 @@ def _upsert_protein(
         or exact_mapping.mapping_status != "resolved"
         or exact_mapping.mapping_evidence is None
     ):
-        exact_mapping.protein_id = protein_id
+        exact_mapping.protein = protein
         exact_mapping.mapping_status = "resolved"
         exact_mapping.mapping_evidence = (
             f"UniProtKB entry returned by proteome:{proteome_accession}; "
