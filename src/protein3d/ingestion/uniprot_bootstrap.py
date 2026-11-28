@@ -177,7 +177,11 @@ def _upsert_protein(
         "proteome_accession": proteome_accession,
         "taxonomy_id": entry.taxonomy_id,
         "source_version": source_version,
-        "release_date": release_date or source_metadata.get("release_date"),
+        "release_date": (
+            source_metadata.get("release_date", release_date)
+            if same_snapshot
+            else release_date or source_metadata.get("release_date")
+        ),
         "retrieved_at": (
             source_metadata.get("retrieved_at", retrieved_at) if same_snapshot else retrieved_at
         ),
