@@ -10,6 +10,7 @@ import pytest
 
 from protein3d.ingestion.uniprot import (
     UniProtClient,
+    UniProtContractError,
     UniProtRejectedRecord,
     parse_uniprot_entry,
 )
@@ -116,5 +117,5 @@ def test_pagination_uses_link_header_and_honors_sample_limit(
 @pytest.mark.unit
 def test_pagination_rejects_links_to_another_host() -> None:
     client = UniProtClient()
-    with pytest.raises(Exception, match="escaped"):
+    with pytest.raises(UniProtContractError, match="escaped"):
         client._validate_url("https://example.com/uniprotkb/search")
