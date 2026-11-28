@@ -28,6 +28,31 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="maximum resolved UniProt mappings to process (default: configured safe limit)",
     )
+    bootstrap = commands.add_parser(
+        "uniprot-bootstrap",
+        help="bootstrap the UniProt human reference-proteome cohort into PostgreSQL",
+    )
+    bootstrap_group = bootstrap.add_mutually_exclusive_group()
+    bootstrap_group.add_argument(
+        "--sample-limit",
+        type=int,
+        default=None,
+        help="maximum number of entries to import (default: configured safe limit)",
+    )
+    bootstrap_group.add_argument(
+        "--all",
+        action="store_true",
+        help="explicitly import the complete configured proteome",
+    )
+    bootstrap.add_argument("--proteome", default=None, help="UniProt proteome accession")
+    bootstrap.add_argument("--taxonomy-id", type=int, default=None, help="expected NCBI taxonomy ID")
+    bootstrap.add_argument(
+        "--manifest",
+        type=Path,
+        default=None,
+        help="JSONL cohort manifest output path (default: data/manifests with UTC timestamp)",
+    )
+
     crawl.add_argument(
         "--manifest",
         type=Path,
@@ -43,6 +68,10 @@ def main() -> int:
     args = parser.parse_args()
     if args.command == "alphafold-crawl":
         return _run_alphafold_crawl(args.sample_limit, args.manifest)
+    if args.command == "uniprot-bootstrap":
+        return _run_uniprot_bootstrap(
+            args.sample_limit, args.all, args.proteome, args.taxonomy_id, args.manifest
+        )
     return 0
 
 
@@ -80,3 +109,48 @@ def _run_alphafold_crawl(sample_limit: int | None, manifest: Path | None) -> int
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def _run_uniprot_bootstrap(
+    sample_limit: int | None,
+    all_records: bool,
+    proteome_accession: str | None,
+    taxonomy_id: int | None,
+    manifest: Path | None,
+) -> int:
+    from protein3d.ingestion.uniprot_bootstrap import run_configured_bootstrap
+    from protein3d.metadata.database import build_engine, build_session_factory, session_scope
+
+    settings = get_settings()
+    manifest_path = manifest or Path("data/manifests") / (
+        f"uniprot-reference-proteome-{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.jsonl"
+    )
+    engine = build_engine(settings)
+    factory = build_session_factory(engine)
+    try:
+        with session_scope(factory) as session:
+            summary = run_configured_bootstrap(
+                session,
+                settings,
+                manifest_path,
+                sample_limit=sample_limit,
+                all_records=all_records,
+                proteome_accession=proteome_accession,
+                taxonomy_id=taxonomy_id,
+            )
+        print(
+            "UniProt cohort bootstrap finished: "
+            f"proteome={summary.proteome_accession}, taxonomy_id={summary.taxonomy_id}, "
+            f"release={summary.source_version or 'unknown'}, "
+            f"source_rows={summary.source_rows}, inserted={summary.inserted}, "
+            f"updated={summary.updated}, unchanged={summary.unchanged}, "
+            f"mappings_inserted={summary.mappings_inserted}, "
+            f"mappings_updated={summary.mappings_updated}, "
+            f"duplicates={summary.duplicates}, rejected={summary.rejected}, "
+            f"isoforms_skipped={summary.isoforms_skipped}, pages={summary.pages}, "
+            f"dataset_run_id={summary.dataset_run_id}, job_id={summary.job_id}, "
+            f"manifest={summary.manifest_path}"
+        )
+        return 0
+    finally:
+        engine.dispose()
