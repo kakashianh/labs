@@ -124,3 +124,10 @@ uv run pytest -m integration  # requires Docker / Testcontainers
 ```
 
 See [metadata schema and identity contracts](docs/architecture/metadata-schema.md). The protein_id is an opaque project-owned UUID; UniProt accessions and other external identifiers are tracked separately in protein_id_mappings.
+
+-- NOTE:
+PROTEIN3D_OBJECT_STORAGE_SECRET_KEY=protein3d_minio_local_only \
+uv run --locked protein3d alphafold-crawl \
+  --sample-limit 10 \
+  --manifest data/manifests/alphafold-live-sample.jsonl
+--
