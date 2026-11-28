@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -66,11 +67,13 @@ def _record_manifest(
     status: str,
     reason: str | None = None,
     protein_id: uuid.UUID | None = None,
+    source_version: str | None = None,
 ) -> dict[str, Any]:
     return {
         "source": UNIPROT_SOURCE,
         "proteome_accession": record.get("proteome_accession"),
         "taxonomy_id": record.get("taxonomy_id"),
+        "source_version": source_version,
         "accession": record.get("accession"),
         "protein_id": str(protein_id) if protein_id else None,
         "status": status,
@@ -228,8 +231,8 @@ def _upsert_artifact(
     session: Session,
     *,
     uri: str,
-    dataset_run_id: uuid.UUID,
-    job_id: uuid.UUID,
+    dataset_run_id: uuid.UUID | None,
+    job_id: uuid.UUID | None,
     artifact_format: str,
     content_type: str,
     size_bytes: int,
@@ -327,9 +330,9 @@ def run_configured_bootstrap(
     limit = None if all_records else (
         settings.uniprot_sample_limit if sample_limit is None else sample_limit
     )
-    if limit is not None and limit < 1:
-        raise ValueError("sample_limit must be positive or None for the full proteome")
-    if not proteome.startswith("UP") or taxon < 1:
+    if limit is not None and (limit < 1 or limit > 10_000):
+        raise ValueError("sample_limit must be between 1 and 10000 or None for the full proteome")
+    if not re.fullmatch(r"UP[0-9]{9}", proteome) or taxon < 1:
         raise ValueError("Invalid proteome accession or taxonomy ID")
 
     api = client or UniProtClient(
@@ -400,6 +403,7 @@ def run_configured_bootstrap(
     total_results: int | None = None
     source_version: str | None = None
     release_date: str | None = None
+    raw_pages: list[dict[str, str]] = []
     try:
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         manifest_path.write_text("", encoding="utf-8")
@@ -430,12 +434,13 @@ def run_configured_bootstrap(
                     release_date = release_date or page.release_date
                     counters["pages"] += 1
                     counters["source_rows"] += len(page.records)
-                    release_key = source_version or "unversioned"
+                    release_key = re.sub(r"[^A-Za-z0-9_.-]", "_", source_version or "unversioned")
+                    page_checksum = hashlib.sha256(page.raw_content).hexdigest()
                     page_key = (
                         f"raw/uniprot_reference_proteome/{proteome}/"
-                        f"{release_key}/page-{page_index:05d}.json"
+                        f"{release_key}/page-{page_index:05d}-{page_checksum[:12]}.json"
                     )
-                    _upload_bytes(
+                    page_uri, stored_page_checksum = _upload_bytes(
                         page.raw_content,
                         object_key=page_key,
                         content_type="application/json",
@@ -443,11 +448,12 @@ def run_configured_bootstrap(
                         store=store,
                         storage=artifact_storage,
                         session=session,
-                        dataset_run_id=run.dataset_run_id,
-                        job_id=job.job_id,
+                        dataset_run_id=None,
+                        job_id=None,
                         source_version=source_version,
                         temp_root=temp_root,
                     )
+                    raw_pages.append({"uri": page_uri, "sha256": stored_page_checksum})
                     page_manifest: list[dict[str, Any]] = []
                     for raw_record in page.records:
                         raw_accession = raw_record.get("primaryAccession")
@@ -466,6 +472,7 @@ def run_configured_bootstrap(
                                     "protein_id": None,
                                     "status": "rejected",
                                     "reason": exc.reason,
+                                    "source_version": source_version,
                                 }
                             )
                             continue
@@ -485,6 +492,7 @@ def run_configured_bootstrap(
                                         "accession": entry.accession,
                                     },
                                     status="duplicate",
+                                    source_version=source_version,
                                 )
                             )
                             continue
@@ -511,6 +519,7 @@ def run_configured_bootstrap(
                                 },
                                 status=outcome,
                                 protein_id=protein_id,
+                                source_version=source_version,
                             )
                         )
                     session.flush()
@@ -519,6 +528,10 @@ def run_configured_bootstrap(
                         manifest.write(json.dumps(item, sort_keys=True) + "\n")
                     manifest.flush()
 
+            if limit is None and total_results is None:
+                raise UniProtContractError(
+                    "UniProt omitted X-Total-Results; refusing to mark a full-proteome import complete"
+                )
             if limit is None and total_results is not None:
                 if counters["source_rows"] != total_results:
                     raise UniProtContractError(
@@ -558,6 +571,7 @@ def run_configured_bootstrap(
             "manifest_path": str(manifest_path),
             "manifest_uri": manifest_uri,
             "manifest_sha256": manifest_checksum,
+            "raw_pages": raw_pages,
         }
         job.status = JobStatus.SUCCEEDED.value
         job.finished_at = finished
@@ -578,6 +592,7 @@ def run_configured_bootstrap(
                 "total_results": total_results,
                 **counters,
                 "manifest_path": str(manifest_path),
+                "raw_pages": raw_pages,
                 "failure": f"{type(exc).__name__}: {exc}",
             }
         if failed_job is not None:
