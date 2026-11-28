@@ -316,7 +316,9 @@ def run_configured_bootstrap(
     taxon = taxonomy_id if taxonomy_id is not None else settings.uniprot_taxonomy_id
     if all_records and sample_limit is not None:
         raise ValueError("Choose either all_records or sample_limit, not both")
-    limit = None if all_records else (sample_limit or settings.uniprot_sample_limit)
+    limit = None if all_records else (
+        settings.uniprot_sample_limit if sample_limit is None else sample_limit
+    )
     if limit is not None and limit < 1:
         raise ValueError("sample_limit must be positive or None for the full proteome")
     if not proteome.startswith("UP") or taxon < 1:
@@ -390,10 +392,9 @@ def run_configured_bootstrap(
     total_results: int | None = None
     source_version: str | None = None
     release_date: str | None = None
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    manifest_path.write_text("", encoding="utf-8")
-
     try:
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        manifest_path.write_text("", encoding="utf-8")
         store.ensure_bucket()
         with TemporaryDirectory(prefix="protein3d-uniprot-") as temp_dir:
             temp_root = Path(temp_dir)
