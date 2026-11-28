@@ -45,7 +45,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="explicitly import the complete configured proteome",
     )
     bootstrap.add_argument("--proteome", default=None, help="UniProt proteome accession")
-    bootstrap.add_argument("--taxonomy-id", type=int, default=None, help="expected NCBI taxonomy ID")
+    bootstrap.add_argument(
+        "--taxonomy-id", type=int, default=None, help="expected NCBI taxonomy ID"
+    )
     bootstrap.add_argument(
         "--manifest",
         type=Path,
@@ -105,7 +107,6 @@ def _run_alphafold_crawl(sample_limit: int | None, manifest: Path | None) -> int
         return 1 if summary.failed else 0
     finally:
         engine.dispose()
-
 
 
 def _run_uniprot_bootstrap(
