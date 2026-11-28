@@ -144,6 +144,9 @@ def _upsert_protein(
             protein_id = protein.protein_id
             created = True
 
+    if protein_id is None:
+        raise UniProtContractError(f"Could not resolve internal UUID for {entry.accession}")
+
     if protein.organism_id not in (None, str(entry.taxonomy_id)):
         raise UniProtContractError(
             f"Existing protein {protein_id} has taxonomy {protein.organism_id}, "
