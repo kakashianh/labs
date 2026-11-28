@@ -532,17 +532,16 @@ def run_configured_bootstrap(
                         manifest.write(json.dumps(item, sort_keys=True) + "\n")
                     manifest.flush()
 
-            if limit is None and total_results is None:
+            if counters["pages"] == 0 or total_results is None:
                 raise UniProtContractError(
-                    "UniProt omitted X-Total-Results; refusing to mark a full-proteome "
-                    "import complete"
+                    "UniProt omitted the expected page or X-Total-Results header"
                 )
-            if limit is None and total_results is not None:
-                if counters["source_rows"] != total_results:
-                    raise UniProtContractError(
-                        "UniProt pagination ended before X-Total-Results: "
-                        f"fetched {counters['source_rows']} of {total_results}"
-                    )
+            expected_rows = total_results if limit is None else min(limit, total_results)
+            if counters["source_rows"] != expected_rows:
+                raise UniProtContractError(
+                    "UniProt pagination returned an incomplete cohort sample: "
+                    f"fetched {counters['source_rows']} of {expected_rows} expected rows"
+                )
 
             manifest_bytes = manifest_path.read_bytes()
             manifest_key = (
