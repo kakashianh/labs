@@ -72,6 +72,11 @@ class Settings(BaseSettings):
     external_request_timeout_seconds: float = Field(default=20.0, gt=0, le=300)
     external_max_retries: int = Field(default=3, ge=0, le=10)
     alphafold_api_base_url: str = "https://alphafold.ebi.ac.uk/api"
+    uniprot_api_base_url: str = "https://rest.uniprot.org"
+    uniprot_proteome_accession: str = "UP000005640"
+    uniprot_taxonomy_id: int = Field(default=9606, ge=1)
+    uniprot_sample_limit: int = Field(default=10, ge=1, le=10_000)
+    uniprot_page_size: int = Field(default=500, ge=1, le=500)
     alphafold_taxonomy_id: int = Field(default=9606, ge=1)
     alphafold_sample_limit: int = Field(default=10, ge=1, le=10_000)
     alphafold_max_coordinate_bytes: int = Field(default=100_000_000, ge=1024)
@@ -118,6 +123,11 @@ class Settings(BaseSettings):
             "graph_enabled": self.graph_enabled,
             "vector_enabled": self.vector_enabled,
             "alphafold_api_base_url": self.alphafold_api_base_url,
+            "uniprot_api_base_url": self.uniprot_api_base_url,
+            "uniprot_proteome_accession": self.uniprot_proteome_accession,
+            "uniprot_taxonomy_id": self.uniprot_taxonomy_id,
+            "uniprot_sample_limit": self.uniprot_sample_limit,
+            "uniprot_page_size": self.uniprot_page_size,
             "alphafold_taxonomy_id": self.alphafold_taxonomy_id,
             "alphafold_sample_limit": self.alphafold_sample_limit,
             "alphafold_max_coordinate_bytes": self.alphafold_max_coordinate_bytes,
