@@ -119,9 +119,7 @@ def _upsert_protein(
             )
         protein_id = exact_mapping.protein_id
 
-    protein: Protein | None = (
-        session.get(Protein, protein_id) if protein_id is not None else None
-    )
+    protein: Protein | None = session.get(Protein, protein_id) if protein_id is not None else None
     created = False
     if protein is None:
         candidates = session.scalars(
@@ -178,15 +176,11 @@ def _upsert_protein(
         "source_version": source_version,
         "release_date": release_date or source_metadata.get("release_date"),
         "retrieved_at": (
-            source_metadata.get("retrieved_at", retrieved_at)
-            if same_snapshot
-            else retrieved_at
+            source_metadata.get("retrieved_at", retrieved_at) if same_snapshot else retrieved_at
         ),
         "protein_name": entry.protein_name or source_metadata.get("protein_name"),
         "gene_names": (
-            list(entry.gene_names)
-            if entry.gene_names
-            else source_metadata.get("gene_names", [])
+            list(entry.gene_names) if entry.gene_names else source_metadata.get("gene_names", [])
         ),
         "sequence_length": (
             entry.sequence_length
@@ -331,8 +325,10 @@ def run_configured_bootstrap(
     taxon = taxonomy_id if taxonomy_id is not None else settings.uniprot_taxonomy_id
     if all_records and sample_limit is not None:
         raise ValueError("Choose either all_records or sample_limit, not both")
-    limit = None if all_records else (
-        settings.uniprot_sample_limit if sample_limit is None else sample_limit
+    limit = (
+        None
+        if all_records
+        else (settings.uniprot_sample_limit if sample_limit is None else sample_limit)
     )
     if limit is not None and (limit < 1 or limit > 10_000):
         raise ValueError("sample_limit must be between 1 and 10000 or None for the full proteome")
