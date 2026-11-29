@@ -131,3 +131,17 @@ uv run --locked protein3d alphafold-crawl \
   --sample-limit 10 \
   --manifest data/manifests/alphafold-live-sample.jsonl
 --
+
+### UniProt cohort bootstrap (PP-12A)
+
+Bootstrap the human reference-proteome cohort into the existing PP-12 metadata registry before running the AlphaFold crawler:
+
+```bash
+# Safe bounded sample (default limit is 10)
+uv run --locked protein3d uniprot-bootstrap --sample-limit 10
+
+# Full configured reference proteome requires explicit opt-in
+uv run --locked protein3d uniprot-bootstrap --all
+```
+
+See [UniProt bootstrap operations](docs/ingestion/uniprot-bootstrap.md) for configuration, provenance, validation queries, and resume behavior. PP-13 requires at least one resolved human UniProt mapping and fails preflight when the cohort is empty.
