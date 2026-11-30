@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import json
 import re
-from array import array
 import shlex
+from array import array
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -282,7 +282,12 @@ def parse_mmcif(path: Path, *, model_number: int = 1) -> list[ParsedChain]:
                     position for position in range(1, len(entity_sequences[entity_id]) + 1)
                     if position not in residue_names
                 ),
-                atoms=tuple(sorted(chosen.values(), key=lambda item: (item.residue_number, item.atom_name))),
+                atoms=tuple(
+                    sorted(
+                        chosen.values(),
+                        key=lambda item: (item.residue_number, item.atom_name),
+                    )
+                ),
             )
         )
     if not parsed:
