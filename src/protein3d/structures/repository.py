@@ -5,13 +5,14 @@ import tempfile
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from protein3d.ingestion.minio_storage import MinioObjectStore
-from protein3d.metadata.models import Artifact, Protein, ProteinIdMapping, Structure, StructureProteinChain
+from protein3d.metadata.models import (\n    Artifact,\n    Protein,\n    ProteinIdMapping,\n    Structure,\n    StructureProteinChain,\n)
 from protein3d.structures.mmcif import (
     PARSER_VERSION,
     ChainValidation,
@@ -92,9 +93,9 @@ def process_structure(
         artifact = session.scalar(select(Artifact).where(Artifact.uri == structure.storage_uri))
         if artifact is not None:
             if artifact.size_bytes is not None and artifact.size_bytes != size:
-                raise StructureProcessingError("Structure object size differs from artifact metadata")
+                raise StructureProcessingError(\n                    "Structure object size differs from artifact metadata"\n                )
             if artifact.checksum and artifact.checksum != checksum:
-                raise StructureProcessingError("Structure object SHA-256 differs from artifact metadata")
+                raise StructureProcessingError(\n                    "Structure object SHA-256 differs from artifact metadata"\n                )
         chains = parse_mmcif(local_path)
         validations = [validate_chain_sequence(chain, protein.sequence or "") for chain in chains]
         accepted = [
