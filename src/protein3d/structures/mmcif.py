@@ -4,6 +4,7 @@ The parser intentionally uses the mmCIF label identifiers for stable chain/resid
 identity and keeps author identifiers as provenance. It has no runtime dependency
 on PP-13 network clients.
 """
+
 from __future__ import annotations
 
 import json
