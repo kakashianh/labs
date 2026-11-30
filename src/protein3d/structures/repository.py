@@ -1,6 +1,7 @@
 """PP-21 orchestration and transactional persistence for parsed structures."""
 from __future__ import annotations
 
+import json
 import tempfile
 import uuid
 from dataclasses import dataclass
@@ -82,8 +83,9 @@ def process_structure(
     object_store: MinioObjectStore,
     bucket: str,
     output_dir: Path,
+    manifest_artifact: dict[str, Any],
 ) -> StructureResult:
-    """Parse, validate and persist one structure within caller-owned transaction."""
+    """Parse, validate and persist one manifest-validated structure."""
     if structure.structure_format.lower() not in {"mmcif", "cif"}:
         raise StructureProcessingError(
             f"Unsupported structure format {structure.structure_format!r}"
@@ -95,7 +97,13 @@ def process_structure(
         object_key = parsed_uri.path.lstrip("/")
         if parsed_uri.scheme != "s3" or parsed_uri.netloc != bucket:
             raise StructureProcessingError("Structure URI does not match configured bucket")
+        if object_key != manifest_artifact.get("object_key"):
+            raise StructureProcessingError("Structure object key differs from validated manifest")
         size, checksum = object_store.get_file(object_key, local_path)
+        if manifest_artifact.get("sha256") != checksum:
+            raise StructureProcessingError("Structure object SHA-256 differs from validated manifest")
+        if manifest_artifact.get("size_bytes") != size:
+            raise StructureProcessingError("Structure object size differs from validated manifest")
         artifact = session.scalar(select(Artifact).where(Artifact.uri == structure.storage_uri))
         if artifact is not None:
             if artifact.size_bytes is not None and artifact.size_bytes != size:
@@ -221,24 +229,59 @@ def process_structures(
     object_store: MinioObjectStore,
     bucket: str,
     output_dir: Path,
+    manifest_path: Path,
     limit: int,
 ) -> list[StructureResult]:
+    """Process only successful PP-13 records from the supplied JSONL manifest."""
     if limit < 1 or limit > 10_000:
         raise ValueError("limit must be between 1 and 10000")
-    structures = list(
-        session.scalars(
-            select(Structure)
-            .where(Structure.source == "alphafold_db")
-            .order_by(Structure.created_at, Structure.structure_id)
-            .limit(limit)
-        )
-    )
+    manifest_records: list[dict[str, Any]] = []
+    try:
+        with manifest_path.open(encoding="utf-8") as manifest:
+            for line_number, line in enumerate(manifest, start=1):
+                if not line.strip():
+                    continue
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError as exc:
+                    raise StructureProcessingError(
+                        f"Invalid manifest JSON at line {line_number}: {exc}"
+                    ) from exc
+                if (
+                    record.get("source") == "alphafold_db"
+                    and record.get("status") == "downloaded"
+                    and isinstance(record.get("artifact"), dict)
+                ):
+                    manifest_records.append(record)
+    except OSError as exc:
+        raise StructureProcessingError(f"Unable to read PP-13 manifest: {exc}") from exc
+
     results: list[StructureResult] = []
-    for structure in structures:
+    for record in manifest_records[:limit]:
+        source_version = record.get("source_version") or "unversioned"
+        structure = session.scalar(
+            select(Structure).where(
+                Structure.source == "alphafold_db",
+                Structure.source_structure_id == record.get("model_entity_id"),
+                Structure.source_version == source_version,
+            )
+        )
+        if structure is None:
+            raise StructureProcessingError(
+                f"Manifest structure {record.get('model_entity_id')} has no PP-12 metadata row"
+            )
+        if structure.metadata_json.get("protein_id") != record.get("protein_id"):
+            raise StructureProcessingError(
+                f"Manifest protein UUID conflicts with structure {structure.structure_id}"
+            )
         try:
             result = process_structure(
-                session, structure, object_store=object_store, bucket=bucket,
+                session,
+                structure,
+                object_store=object_store,
+                bucket=bucket,
                 output_dir=output_dir,
+                manifest_artifact=record["artifact"],
             )
             session.commit()
             results.append(result)
