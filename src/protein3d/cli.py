@@ -200,11 +200,12 @@ def _run_structure_parse(limit: int, output_dir: Path, manifest: Path) -> int:
         verified = sum(item.verified_associations for item in results)
         ambiguous = sum(item.ambiguous_chains for item in results)
         mismatches = sum(item.mismatching_chains for item in results)
+        failed = sum(item.status == "failed" for item in results)
         print(
             "Structure parsing finished: "
             f"structures={len(results)}, verified_associations={verified}, "
             f"ambiguous_chains={ambiguous}, mismatching_chains={mismatches}, "
-            f"manifest={manifest}, output_dir={output_dir}"
+            f"failed_structures={failed}, manifest={manifest}, output_dir={output_dir}"
         )
         for item in results:
             print(
@@ -213,7 +214,7 @@ def _run_structure_parse(limit: int, output_dir: Path, manifest: Path) -> int:
                 f"ambiguous={item.ambiguous_chains}, mismatch={item.mismatching_chains}, "
                 f"output={item.output_path}"
             )
-        return 0
+        return 1 if failed else 0
     finally:
         engine.dispose()
 
