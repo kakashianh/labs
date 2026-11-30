@@ -35,7 +35,9 @@ AA1_TO_3 = {
 }
 
 
-def _mmcif(sequence: str, *, chain: str = "A") -> str:
+def _mmcif(
+    sequence: str, *, chain: str = "A", omit_positions: set[int] | None = None
+) -> str:
     atom_headers = [
         "_atom_site.group_PDB",
         "_atom_site.id",
@@ -58,7 +60,10 @@ def _mmcif(sequence: str, *, chain: str = "A") -> str:
         "_atom_site.pdbx_PDB_ins_code",
     ]
     rows = []
+    omitted = omit_positions or set()
     for index, amino_acid in enumerate(sequence, start=1):
+        if index in omitted:
+            continue
         residue = AA1_TO_3[amino_acid]
         rows.append(
             f"ATOM {index} C CA . {residue} {chain} 1 {index} {index} "
@@ -156,3 +161,31 @@ def test_corrupt_or_atomless_mmcif_fails_explicitly(tmp_path: Path) -> None:
 
     with pytest.raises(MMCIFParseError, match="No polymer chains"):
         parse_mmcif(path)
+
+
+@pytest.mark.unit
+def test_incomplete_chain_reports_missing_polymer_positions(tmp_path: Path) -> None:
+    sequence = "ACDEFGHIKLMNPQRSTVWYACDEFGHIKL"
+    path = tmp_path / "incomplete.cif"
+    path.write_text(_mmcif(sequence, omit_positions={5, 12}), encoding="utf-8")
+
+    chain = parse_mmcif(path)[0]
+
+    assert chain.residue_count == len(sequence) - 2
+    assert chain.sequence == sequence[:4] + sequence[5:11] + sequence[12:]
+    assert chain.missing_residue_positions == (5, 12)
+
+
+@pytest.mark.unit
+def test_multichain_mmcif_keeps_each_chain_separate(tmp_path: Path) -> None:
+    sequence = "ACDEFGHIKLMNPQRSTVWYACDEFGHIKL"
+    path = tmp_path / "multichain.cif"
+    path.write_text(
+        _mmcif(sequence, chain="A") + chr(10) + _mmcif(sequence, chain="B"),
+        encoding="utf-8",
+    )
+
+    chains = parse_mmcif(path)
+
+    assert [chain.chain_id for chain in chains] == ["A", "B"]
+    assert all(chain.sequence == sequence for chain in chains)
