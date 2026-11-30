@@ -84,6 +84,7 @@ class ParsedChain:
     residue_count: int
     atom_count: int
     missing_residue_positions: tuple[int, ...]
+    warnings: tuple[str, ...]
     atoms: tuple[AtomRecord, ...]
 
 
@@ -303,6 +304,21 @@ def parse_mmcif(path: Path, *, model_number: int = 1) -> list[ParsedChain]:
         if not sequence:
             continue
         numbers = sorted(residue_names)
+        missing_positions = tuple(
+            position
+            for position in range(1, len(entity_sequences[entity_id]) + 1)
+            if position not in residue_names
+        )
+        unknown_residues = sorted(
+            name for name in set(residue_names.values()) if name not in AA3_TO_1
+        )
+        warnings: list[str] = []
+        if missing_positions:
+            warnings.append(f"Missing polymer positions: {missing_positions}")
+        if unknown_residues:
+            warnings.append(
+                f"Unrecognized residue names mapped to X: {', '.join(unknown_residues)}"
+            )
         parsed.append(
             ParsedChain(
                 chain_id=chain_id,
@@ -313,11 +329,8 @@ def parse_mmcif(path: Path, *, model_number: int = 1) -> list[ParsedChain]:
                 residue_end=numbers[-1],
                 residue_count=len(numbers),
                 atom_count=len(chosen),
-                missing_residue_positions=tuple(
-                    position
-                    for position in range(1, len(entity_sequences[entity_id]) + 1)
-                    if position not in residue_names
-                ),
+                missing_residue_positions=missing_positions,
+                warnings=tuple(warnings),
                 atoms=tuple(
                     sorted(
                         chosen.values(),
@@ -441,6 +454,7 @@ def normalized_chain_record(
             "residue_count": chain.residue_count,
             "atom_count": chain.atom_count,
             "missing_residue_positions": list(chain.missing_residue_positions),
+            "warnings": list(chain.warnings),
             "residue_numbering_policy": (
                 "mmCIF label_seq_id; author_seq_id retained per atom"
             ),
