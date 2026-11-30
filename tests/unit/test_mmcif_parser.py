@@ -1,4 +1,5 @@
 """Unit tests for the PP-21 mmCIF parser and chain sequence validation."""
+
 from __future__ import annotations
 
 from pathlib import Path
