@@ -101,9 +101,13 @@ def process_structure(
             raise StructureProcessingError("Structure object key differs from validated manifest")
         size, checksum = object_store.get_file(object_key, local_path)
         if manifest_artifact.get("sha256") != checksum:
-            raise StructureProcessingError("Structure object SHA-256 differs from validated manifest")
+            raise StructureProcessingError(
+                "Structure object SHA-256 differs from validated manifest"
+            )
         if manifest_artifact.get("size_bytes") != size:
-            raise StructureProcessingError("Structure object size differs from validated manifest")
+            raise StructureProcessingError(
+                "Structure object size differs from validated manifest"
+            )
         artifact = session.scalar(select(Artifact).where(Artifact.uri == structure.storage_uri))
         if artifact is not None:
             if artifact.size_bytes is not None and artifact.size_bytes != size:
