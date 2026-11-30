@@ -194,7 +194,8 @@ def test_parser_revalidates_provisional_rows_and_removes_mismatches(
                             structure_id=structure.structure_id,
                             protein_id=(
                                 other_protein.protein_id
-                                if structure is conflict else protein.protein_id
+                                if structure is conflict
+                                else protein.protein_id
                             ),
                             chain_id="A",
                             residue_start=1,
@@ -254,8 +255,7 @@ def test_parser_revalidates_provisional_rows_and_removes_mismatches(
                     item for item in results if item.source_structure_id == "AF-PP21-BAD"
                 )
                 conflict_result = next(
-                    item for item in results
-                    if item.source_structure_id == "AF-PP21-CONFLICT"
+                    item for item in results if item.source_structure_id == "AF-PP21-CONFLICT"
                 )
                 assert good_result.verified_associations == 1
                 assert bad_result.mismatching_chains == 1
@@ -295,11 +295,14 @@ def test_parser_revalidates_provisional_rows_and_removes_mismatches(
                     manifest_path=manifest_path,
                     limit=10,
                 )
-                assert session.scalar(
-                    select(func.count()).select_from(StructureProteinChain).where(
-                        StructureProteinChain.structure_id == good.structure_id
+                assert (
+                    session.scalar(
+                        select(func.count())
+                        .select_from(StructureProteinChain)
+                        .where(StructureProteinChain.structure_id == good.structure_id)
                     )
-                ) == 1
+                    == 1
+                )
                 assert (tmp_path / "normalized" / f"{good.structure_id}.jsonl").exists()
         finally:
             engine.dispose()
