@@ -183,7 +183,7 @@ def test_parser_revalidates_provisional_rows_and_removes_mismatches(
                     )
                 ]
                 manifest_path.write_text(
-                    "\\n".join(json.dumps(record) for record in manifest_records) + "\\n",
+                    "\n".join(json.dumps(record) for record in manifest_records) + "\n",
                     encoding="utf-8",
                 )
                 results = process_structures(
