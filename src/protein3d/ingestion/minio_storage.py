@@ -209,7 +209,6 @@ def _sign(key: bytes, value: str) -> bytes:
     return hmac.new(key, value.encode(), hashlib.sha256).digest()
 
 
-
 def _s3_error_detail(body: bytes) -> str | None:
     """Extract safe, actionable fields from an S3-compatible XML error response."""
     if not body:
