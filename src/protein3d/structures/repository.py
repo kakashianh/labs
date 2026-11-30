@@ -97,8 +97,13 @@ def process_structure(
         object_key = parsed_uri.path.lstrip("/")
         if parsed_uri.scheme != "s3" or parsed_uri.netloc != bucket:
             raise StructureProcessingError("Structure URI does not match configured bucket")
-        if object_key != manifest_artifact.get("object_key"):
-            raise StructureProcessingError("Structure object key differs from validated manifest")
+        manifest_key = str(manifest_artifact.get("object_key") or "")
+        if not manifest_key or (
+            object_key != manifest_key and not object_key.endswith("/" + manifest_key)
+        ):
+            raise StructureProcessingError(
+                "Structure object key differs from validated manifest"
+            )
         size, checksum = object_store.get_file(object_key, local_path)
         if manifest_artifact.get("sha256") != checksum:
             raise StructureProcessingError(
