@@ -191,9 +191,7 @@ class MinioObjectStore:
                 error_body = response.read(4096)
                 detail = _s3_error_detail(error_body)
                 suffix = f": {detail}" if detail else ""
-                raise RuntimeError(
-                    f"MinIO object GET returned HTTP {response.status}{suffix}"
-                )
+                raise RuntimeError(f"MinIO object GET returned HTTP {response.status}{suffix}")
             destination.parent.mkdir(parents=True, exist_ok=True)
             with destination.open("wb") as output:
                 while chunk := response.read(1024 * 1024):
@@ -218,10 +216,7 @@ def _s3_error_detail(body: bytes) -> str | None:
     except ET.ParseError:
         return body.decode("utf-8", errors="replace")[:500] or None
 
-    fields = {
-        child.tag.rsplit("}", maxsplit=1)[-1]: (child.text or "").strip()
-        for child in root
-    }
+    fields = {child.tag.rsplit("}", maxsplit=1)[-1]: (child.text or "").strip() for child in root}
     parts = [
         f"{name}={fields[name]}"
         for name in ("Code", "Message", "RequestId", "HostId")
