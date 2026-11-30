@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+from array import array
 import shlex
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -15,7 +16,7 @@ from typing import Any
 
 PARSER_NAME = "protein3d-mmcif"
 PARSER_VERSION = "1.0.0"
-ALIGNMENT_POLICY = "difflib-sequence-matcher-v1"
+ALIGNMENT_POLICY = "semi-global-needleman-wunsch-linear-gap-v1"
 MIN_IDENTITY = 0.95
 MIN_PARTIAL_COVERAGE = 0.20
 MIN_PARTIAL_LENGTH = 30
@@ -290,28 +291,69 @@ def parse_mmcif(path: Path, *, model_number: int = 1) -> list[ParsedChain]:
 
 
 def validate_chain_sequence(chain: ParsedChain, canonical_sequence: str) -> ChainValidation:
-    """Compare the mmCIF polymer sequence with a canonical UniProt sequence."""
-    from difflib import SequenceMatcher
-
-    canonical = re.sub(r"\s+", "", canonical_sequence).upper()
-    observed = re.sub(r"\s+", "", chain.sequence).upper()
+    """Semi-global alignment: free canonical termini support AFDB fragments."""
+    canonical = re.sub(r"\\s+", "", canonical_sequence).upper()
+    observed = re.sub(r"\\s+", "", chain.sequence).upper()
     if not canonical or not observed:
         return ChainValidation(chain.chain_id, "mismatch", 0.0, 0.0, 0, None, None,
                                "Canonical or observed sequence is empty")
-    matcher = SequenceMatcher(None, canonical, observed, autojunk=False)
-    blocks = [block for block in matcher.get_matching_blocks() if block.size]
-    matched = sum(block.size for block in blocks)
-    identity = matched / max(len(observed), 1)
-    coverage = matched / max(len(canonical), 1)
-    start = min((block.a + 1 for block in blocks), default=None)
-    end = max((block.a + block.size for block in blocks), default=None)
+
+    # Linear-gap Needleman-Wunsch with free canonical N/C termini. Keep only
+    # score rows; one direction byte per cell enables deterministic traceback.
+    match_score, mismatch_score, gap_score = 2, -1, -2
+    n, m = len(observed), len(canonical)
+    previous = array("i", [0]) * (m + 1)
+    directions = [bytearray(m + 1) for _ in range(n + 1)]
+    for i in range(1, n + 1):
+        directions[i][0] = 2  # consume an observed residue against a gap
+
+    for i, observed_residue in enumerate(observed, start=1):
+        current = array("i", [0]) * (m + 1)
+        current[0] = i * gap_score
+        for j, canonical_residue in enumerate(canonical, start=1):
+            diagonal = previous[j - 1] + (
+                match_score if observed_residue == canonical_residue else mismatch_score
+            )
+            up = previous[j] + gap_score
+            left = current[j - 1] + gap_score
+            best = max(diagonal, up, left)
+            current[j] = best
+            directions[i][j] = 1 if best == diagonal else (2 if best == up else 3)
+        previous = current
+
+    endpoint = max(range(m + 1), key=lambda position: previous[position])
+    i, j = n, endpoint
+    matches = aligned_columns = 0
+    matched_positions: list[int] = []
+    while i > 0:
+        direction = directions[i][j]
+        if direction == 1:
+            aligned_columns += 1
+            if observed[i - 1] == canonical[j - 1]:
+                matches += 1
+                matched_positions.append(j)
+            i -= 1
+            j -= 1
+        elif direction == 2:
+            aligned_columns += 1
+            i -= 1
+        elif direction == 3 and j > 0:
+            aligned_columns += 1
+            j -= 1
+        else:
+            break
+
+    identity = matches / max(aligned_columns, 1)
+    coverage = matches / max(len(canonical), 1)
+    start = min(matched_positions) if matched_positions else None
+    end = max(matched_positions) if matched_positions else None
     if identity >= MIN_IDENTITY and coverage >= 0.95:
         outcome = "exact_match"
         reason = None
     elif (
         identity >= MIN_IDENTITY
         and coverage >= MIN_PARTIAL_COVERAGE
-        and matched >= MIN_PARTIAL_LENGTH
+        and matches >= MIN_PARTIAL_LENGTH
     ):
         outcome = "partial_match"
         reason = "Validated fragment covers part of the canonical sequence"
@@ -325,41 +367,6 @@ def validate_chain_sequence(chain: ParsedChain, canonical_sequence: str) -> Chai
         chain_id=chain.chain_id, outcome=outcome,
         sequence_identity=round(identity, 6),
         canonical_coverage=round(coverage, 6),
-        aligned_residues=matched, canonical_start=start, canonical_end=end,
+        aligned_residues=matches, canonical_start=start, canonical_end=end,
         reason=reason,
     )
-
-
-def normalized_chain_record(chain: ParsedChain, validation: ChainValidation) -> dict[str, Any]:
-    """Return a JSON-serializable, versioned chain/atom record."""
-    return {
-        "schema_version": "1.0.0",
-        "parser": {"name": PARSER_NAME, "version": PARSER_VERSION},
-        "chain": {
-            "chain_id": chain.chain_id,
-            "author_chain_id": chain.author_chain_id,
-            "entity_id": chain.entity_id,
-            "sequence": chain.sequence,
-            "residue_start": chain.residue_start,
-            "residue_end": chain.residue_end,
-            "residue_count": chain.residue_count,
-            "atom_count": chain.atom_count,
-            "missing_residue_positions": list(chain.missing_residue_positions),
-            "residue_numbering_policy": "mmCIF label_seq_id; author_seq_id retained per atom",
-        },
-        "validation": {
-            **asdict(validation),
-            "alignment_policy": ALIGNMENT_POLICY,
-            "minimum_identity": MIN_IDENTITY,
-            "minimum_partial_coverage": MIN_PARTIAL_COVERAGE,
-            "minimum_partial_length": MIN_PARTIAL_LENGTH,
-        },
-        "atoms": [asdict(atom) for atom in chain.atoms],
-    }
-
-
-def write_jsonl(path: Path, records: list[dict[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as output:
-        for record in records:
-            output.write(json.dumps(record, sort_keys=True) + "\n")
