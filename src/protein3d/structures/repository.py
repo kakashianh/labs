@@ -176,7 +176,7 @@ def process_structure(
             "pp21_parser": {
                 "name": "protein3d-mmcif",
                 "version": PARSER_VERSION,
-                "alignment_policy": "difflib-sequence-matcher-v1",
+                "alignment_policy": "semi-global-needleman-wunsch-linear-gap-v1",
                 "canonical_protein_id": str(protein.protein_id),
                 "canonical_accession": protein.canonical_accession,
                 "coordinate_sha256": checksum,
