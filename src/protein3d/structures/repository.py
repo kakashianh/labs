@@ -101,18 +101,14 @@ def process_structure(
         if not manifest_key or (
             object_key != manifest_key and not object_key.endswith("/" + manifest_key)
         ):
-            raise StructureProcessingError(
-                "Structure object key differs from validated manifest"
-            )
+            raise StructureProcessingError("Structure object key differs from validated manifest")
         size, checksum = object_store.get_file(object_key, local_path)
         if manifest_artifact.get("sha256") != checksum:
             raise StructureProcessingError(
                 "Structure object SHA-256 differs from validated manifest"
             )
         if manifest_artifact.get("size_bytes") != size:
-            raise StructureProcessingError(
-                "Structure object size differs from validated manifest"
-            )
+            raise StructureProcessingError("Structure object size differs from validated manifest")
         artifact = session.scalar(select(Artifact).where(Artifact.uri == structure.storage_uri))
         if artifact is not None:
             if artifact.size_bytes is not None and artifact.size_bytes != size:
@@ -141,7 +137,9 @@ def process_structure(
                         canonical_start=item.canonical_start,
                         canonical_end=item.canonical_end,
                         reason="Multiple chains independently match the same canonical protein",
-                    ) if item.outcome in {"exact_match", "partial_match"} else item
+                    )
+                    if item.outcome in {"exact_match", "partial_match"}
+                    else item
                 )
                 for item in validations
             }
@@ -212,8 +210,7 @@ def process_structure(
             },
         }
         records = [
-            normalized_chain_record(chain, validation_by_chain[chain.chain_id])
-            for chain in chains
+            normalized_chain_record(chain, validation_by_chain[chain.chain_id]) for chain in chains
         ]
         output_path = output_dir / f"{structure.structure_id}.jsonl"
         write_jsonl(output_path, records)
@@ -221,9 +218,7 @@ def process_structure(
         return StructureResult(
             structure_id=str(structure.structure_id),
             source_structure_id=structure.source_structure_id,
-            status="validated" if verified else (
-                "ambiguous" if ambiguous else "mismatch"
-            ),
+            status="validated" if verified else ("ambiguous" if ambiguous else "mismatch"),
             parsed_chains=len(chains),
             verified_associations=verified,
             ambiguous_chains=ambiguous,
