@@ -186,8 +186,11 @@ def parse_mmcif(path: Path, *, model_number: int = 1) -> list[ParsedChain]:
             for values in rows:
                 row = dict(zip(headers, values, strict=True))
                 entity = _value(row, "_entity_poly.entity_id")
-                sequence = _value(row, "_entity_poly.pdbx_seq_one_letter_code_can",
-                                  "_entity_poly.pdbx_seq_one_letter_code")
+                sequence = _value(
+                    row,
+                    "_entity_poly.pdbx_seq_one_letter_code_can",
+                    "_entity_poly.pdbx_seq_one_letter_code",
+                )
                 if entity and sequence:
                     entity_sequences[entity] = re.sub(r"\s+", "", sequence).upper()
         elif any(header.startswith("_struct_asym.") for header in headers):
@@ -217,8 +220,12 @@ def parse_mmcif(path: Path, *, model_number: int = 1) -> list[ParsedChain]:
                 y = _float(_value(row, "_atom_site.Cartn_y"), "Cartn_y")
                 z = _float(_value(row, "_atom_site.Cartn_z"), "Cartn_z")
                 if (
-                    atom_name is None or atom_id is None or element is None
-                    or x is None or y is None or z is None
+                    atom_name is None
+                    or atom_id is None
+                    or element is None
+                    or x is None
+                    or y is None
+                    or z is None
                 ):
                     continue
                 author_chain = _value(row, "_atom_site.auth_asym_id")
@@ -238,9 +245,16 @@ def parse_mmcif(path: Path, *, model_number: int = 1) -> list[ParsedChain]:
                             if _value(row, "_atom_site.auth_seq_id") is not None else None
                         ),
                         insertion_code=_value(row, "_atom_site.pdbx_PDB_ins_code"),
-                        x=x, y=y, z=z,
-                        occupancy=_float(_value(row, "_atom_site.occupancy"), "occupancy"),
-                        b_factor=_float(_value(row, "_atom_site.B_iso_or_equiv"), "B_iso_or_equiv"),
+                        x=x,
+                        y=y,
+                        z=z,
+                        occupancy=_float(
+                            _value(row, "_atom_site.occupancy"), "occupancy"
+                        ),
+                        b_factor=_float(
+                            _value(row, "_atom_site.B_iso_or_equiv"),
+                            "B_iso_or_equiv",
+                        ),
                         model_number=1,
                     )
                 )
@@ -257,8 +271,10 @@ def parse_mmcif(path: Path, *, model_number: int = 1) -> list[ParsedChain]:
             current = chosen.get(key)
             rank = (atom.alt_id not in (None, "A"), atom.alt_id or "")
             current_rank = (
-                current.alt_id not in (None, "A"), current.alt_id or ""
-            ) if current else (True, "Z")
+                (current.alt_id not in (None, "A"), current.alt_id or "")
+                if current
+                else (True, "Z")
+            )
             if current is None or rank < current_rank:
                 chosen[key] = atom
         residue_names: dict[int, str] = {}
@@ -279,7 +295,8 @@ def parse_mmcif(path: Path, *, model_number: int = 1) -> list[ParsedChain]:
                 residue_count=len(numbers),
                 atom_count=len(chosen),
                 missing_residue_positions=tuple(
-                    position for position in range(1, len(entity_sequences[entity_id]) + 1)
+                    position
+                    for position in range(1, len(entity_sequences[entity_id]) + 1)
                     if position not in residue_names
                 ),
                 atoms=tuple(
@@ -300,8 +317,16 @@ def validate_chain_sequence(chain: ParsedChain, canonical_sequence: str) -> Chai
     canonical = re.sub(r"\\s+", "", canonical_sequence).upper()
     observed = re.sub(r"\\s+", "", chain.sequence).upper()
     if not canonical or not observed:
-        return ChainValidation(chain.chain_id, "mismatch", 0.0, 0.0, 0, None, None,
-                               "Canonical or observed sequence is empty")
+        return ChainValidation(
+            chain.chain_id,
+            "mismatch",
+            0.0,
+            0.0,
+            0,
+            None,
+            None,
+            "Canonical or observed sequence is empty",
+        )
 
     # Linear-gap Needleman-Wunsch with free canonical N/C termini. Keep only
     # score rows; one direction byte per cell enables deterministic traceback.
@@ -369,10 +394,13 @@ def validate_chain_sequence(chain: ParsedChain, canonical_sequence: str) -> Chai
             f"canonical_coverage={coverage:.4f})"
         )
     return ChainValidation(
-        chain_id=chain.chain_id, outcome=outcome,
+        chain_id=chain.chain_id,
+        outcome=outcome,
         sequence_identity=round(identity, 6),
         canonical_coverage=round(coverage, 6),
-        aligned_residues=matches, canonical_start=start, canonical_end=end,
+        aligned_residues=matches,
+        canonical_start=start,
+        canonical_end=end,
         reason=reason,
     )
 
