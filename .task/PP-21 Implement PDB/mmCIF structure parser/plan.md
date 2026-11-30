@@ -21,12 +21,12 @@ Related plans: [PP-13](../PP-13%20Implement%20AlphaFold%20structure%20data%20cra
 
 ### Step 1 — Select parser and define supported structure inputs
 
-Choose Biopython/Biotite parser strategy and explicitly support mmCIF first, with PDB only if required.
+Use the project-owned, versioned mmCIF parser for the AlphaFold input contract. No third-party parser dependency is introduced in this increment; PDB remains out of scope.
 
 **To-do**
-- [ ] Pin parser library and supported format versions
-- [ ] Define chain selection and model selection policy
-- [ ] Define handling for missing atoms, alternate locations, and modified residues
+- [x] Pin the project-owned parser contract/version (`protein3d-mmcif` 1.0.0); support mmCIF only in this increment
+- [x] Define label-chain identity and first-coordinate-model policy
+- [x] Define missing polymer positions, deterministic blank/A alternate-location preference, and modified/unknown residue mapping
 - [ ] Map structure accession to canonical protein accession through PP-13 metadata and PP-20 canonical protein records
 
 ### Step 2 — Implement file discovery and parsing
@@ -34,10 +34,10 @@ Choose Biopython/Biotite parser strategy and explicitly support mmCIF first, wit
 Read only validated structure manifests and convert files into a normalized internal representation.
 
 **To-do**
-- [ ] Resolve file URI and checksum from manifest
-- [ ] Parse model, chain, residue, atom, and coordinate data
-- [ ] Preserve chain IDs, residue numbering, insertion codes, and residue names
-- [ ] Capture parse warnings and failures per structure
+- [x] Resolve successful PP-13 JSONL records and validate S3 object key, size, and SHA-256 against manifest and PP-12 artifact metadata
+- [x] Parse first model, polymer chains, residues, atoms, and Cartesian coordinates
+- [x] Preserve label/auth chain IDs, label/auth residue numbering, insertion codes, and residue names
+- [x] Emit per-chain warnings and isolate per-structure failures in run results
 - [ ] Extract the observed chain sequence and the actual residue-numbering range from parsed mmCIF records; do not blindly copy sequence range values from AlphaFold API metadata
 
 ### Step 3 — Validate sequence and structural identity
@@ -45,12 +45,12 @@ Read only validated structure manifests and convert files into a normalized inte
 Check parsed chain sequence against expected protein sequence and record coverage/mismatch.
 
 **To-do**
-- [ ] Extract amino-acid sequence per chain using a documented policy for modified/unknown residues
-- [ ] Compare against PP-20/UniProt sequence using a documented alignment policy
-- [ ] Record sequence identity, coverage, aligned ranges, missing residues, and mismatch reason
-- [ ] Resolve the expected internal `protein_id` from canonical PP-20 identity and the PP-13 metadata; never use an external accession as an internal key
-- [ ] Avoid silently assigning a multi-chain structure to the wrong protein; evaluate every candidate chain independently
-- [ ] Define explicit acceptance thresholds and outcomes for exact match, acceptable partial/fragment match, ambiguous match, and mismatch
+- [x] Extract observed chain sequence with explicit standard and modified-residue mapping; unknowns become X
+- [x] Compare with semi-global Needleman–Wunsch alignment (match +2, mismatch -1, gap -2; free canonical termini)
+- [x] Record identity, canonical coverage, aligned canonical range, missing polymer positions, and outcome reason
+- [x] Resolve and persist the project-owned protein UUID; external accessions remain provenance only
+- [x] Evaluate each parsed chain independently and mark multiple qualifying chains ambiguous
+- [x] Define exact (100% identity, >=95% coverage), partial (>=95% identity, >=20% coverage, >=30 matched residues), ambiguous, and mismatch outcomes
 - [ ] Treat AlphaFold metadata (`protein_id`, accession, `chainId`, sequence start/end) as candidate hints to validate, not as a substitute for parsing and sequence comparison
 
 ### Step 4 — Persist verified chain-to-protein associations
@@ -58,23 +58,23 @@ Check parsed chain sequence against expected protein sequence and record coverag
 Persist only associations supported by parsed chain identity and sequence validation, using the existing PP-12 schema.
 
 **To-do**
-- [ ] Insert or update `structure_protein_chains` with the parsed `structure_id`, verified internal `protein_id`, actual `chain_id`, and residue range derived from the parser's documented numbering policy
-- [ ] Make association persistence transactional and idempotent under the existing unique key `(structure_id, chain_id)`
-- [ ] Ensure a chain cannot be silently reassigned to a different protein; detect conflicting existing associations and resolve them only from validation evidence
-- [ ] Revalidate pre-existing/provisional associations from metadata-only backfills; retain or update them only after validation succeeds
-- [ ] Do not create a canonical association for ambiguous or mismatching chains; emit a structured per-chain outcome and reason instead
-- [ ] Persist validation provenance (parser version, alignment policy/version, identity, coverage, and validation outcome) in the parser output/structure metadata so downstream consumers can distinguish verified results from source hints
-- [ ] Roll back association writes when parsing, validation, or persistence fails for the structure; do not leave partially updated chain mappings
+- [x] Upsert validated mappings and persist the observed label_seq_id range
+- [x] Commit each structure independently and reuse the PP-12 unique key for idempotent reruns
+- [x] Reject reassignment when existing PP-21 provenance verifies a different protein; provisional metadata rows may be replaced only after sequence validation
+- [x] Revalidate pre-existing rows against observed mmCIF sequence and remove mismatching/ambiguous candidate associations
+- [x] Persist no candidate association for ambiguous/mismatching chains and emit structured outcomes
+- [x] Persist parser/alignment version, identity, coverage, outcomes, coordinate checksum, and size in JSONL and structure metadata
+- [x] Roll back each failed structure transaction and report its failure independently
 
 ### Step 5 — Publish parser output
 
 Expose normalized structure records and fixtures for feature extraction tasks.
 
 **To-do**
-- [ ] Define parser output schema and version, including chain mapping validation fields
-- [ ] Add fixtures for valid, incomplete, multi-chain, fragment, sequence-mismatch, and corrupt files
+- [x] Define normalized JSONL schema version 1.0.0
+- [x] Add synthetic unit fixtures covering valid, incomplete, multi-chain, fragment, mismatch, and atomless/corrupt inputs
 - [ ] Test deterministic parsing, association persistence, idempotent reruns, conflict handling, and graceful failure
-- [ ] Document supported formats and known limitations
+- [x] Document format, numbering, units, alignment thresholds, provenance, CLI, and limitations
 
 ## 4. Deliverables
 
@@ -111,4 +111,11 @@ Expose normalized structure records and fixtures for feature extraction tasks.
 
 ## 8. Completion notes
 
-Record parser/tool versions, parameters, alignment thresholds, artifact URIs, sample protein accessions, verified chain associations, test results, and deviations. Explicitly report how metadata-only provisional associations were revalidated or rejected.
+- Implementation branch: `feat/pp-21-mmcif-parser-validation`; PR #36.
+- Parser: project-owned `protein3d-mmcif` version 1.0.0; mmCIF input and first coordinate model.
+- Alignment: semi-global Needleman–Wunsch, match +2, mismatch -1, gap -2; thresholds are documented in `docs/structures/mmcif-parser.md`.
+- Output: normalized JSONL schema 1.0.0, atom coordinates in source angstrom units, mmCIF `label_seq_id` as persisted residue numbering, and author numbering retained per atom.
+- Persistence: existing PP-12 schema only; no migration. Successful PP-13 manifest entries are required and checked against PP-12 metadata and MinIO readback.
+- Automated tests include parser fixtures and a PostgreSQL integration scenario for provisional association revalidation, mismatch removal, and idempotent reruns. Full CI results are pending.
+- Live validation against the user's 10-protein PP-13 MinIO sample is not yet claimed; run it after PR review/merge and verify all chain mappings against parsed mmCIF sequences.
+- Deviation: selected a narrow project-owned mmCIF parser rather than adding Biopython/Biotite to the locked environment. This keeps PP-21 dependency-free for the currently ingested AlphaFold mmCIF contract; broader PDB/mmCIF coverage remains out of scope.
