@@ -159,6 +159,34 @@ def _loops(tokens: list[str]) -> list[tuple[list[str], list[list[str]]]]:
     return loops
 
 
+def _scalar_items(tokens: list[str]) -> dict[str, str]:
+    """Read scalar tag-value items outside loops, including semicolon text values."""
+    items: dict[str, str] = {}
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token.lower() == "loop_":
+            index += 1
+            while index < len(tokens) and tokens[index].startswith("_"):
+                index += 1
+            while index < len(tokens):
+                value = tokens[index]
+                if (
+                    value.lower() in {"loop_", "stop_", "global_"}
+                    or value.startswith("_")
+                    or value.lower().startswith("data_")
+                ):
+                    break
+                index += 1
+            continue
+        if token.startswith("_") and index + 1 < len(tokens):
+            items[token] = tokens[index + 1]
+            index += 2
+        else:
+            index += 1
+    return items
+
+
 def _value(row: dict[str, str], *names: str) -> str | None:
     for name in names:
         value = row.get(name)
@@ -195,9 +223,27 @@ def parse_mmcif(path: Path, *, model_number: int = 1) -> list[ParsedChain]:
         source = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         raise MMCIFParseError(f"Unable to read mmCIF file: {exc}") from exc
-    loops = _loops(_cif_tokens(source))
+    tokens = _cif_tokens(source)
+    loops = _loops(tokens)
+    scalar_items = _scalar_items(tokens)
     entity_sequences: dict[str, str] = {}
     asym_entities: dict[str, str] = {}
+
+    # mmCIF permits singleton categories to be expressed as tag-value pairs
+    # rather than loop_ tables. AlphaFold DB uses this form for both categories.
+    entity = _value(scalar_items, "_entity_poly.entity_id")
+    sequence = _value(
+        scalar_items,
+        "_entity_poly.pdbx_seq_one_letter_code_can",
+        "_entity_poly.pdbx_seq_one_letter_code",
+    )
+    if entity and sequence:
+        entity_sequences[entity] = re.sub(r"\\s+", "", sequence).upper()
+
+    asym = _value(scalar_items, "_struct_asym.id")
+    asym_entity = _value(scalar_items, "_struct_asym.entity_id")
+    if asym and asym_entity:
+        asym_entities[asym] = asym_entity
     atoms_by_chain: dict[str, list[AtomRecord]] = {}
     author_ids: dict[str, str | None] = {}
 
