@@ -230,6 +230,7 @@ def test_parser_revalidates_provisional_rows_and_removes_mismatches(
                     object_store=store,
                     bucket="protein3d-artifacts",
                     output_dir=tmp_path / "normalized",
+                    manifest_path=manifest_path,
                     limit=10,
                 )
                 assert session.scalar(
