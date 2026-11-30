@@ -375,3 +375,43 @@ def validate_chain_sequence(chain: ParsedChain, canonical_sequence: str) -> Chai
         aligned_residues=matches, canonical_start=start, canonical_end=end,
         reason=reason,
     )
+
+
+def normalized_chain_record(
+    chain: ParsedChain, validation: ChainValidation
+) -> dict[str, Any]:
+    """Return a JSON-serializable, versioned chain/atom record."""
+    return {
+        "schema_version": "1.0.0",
+        "parser": {"name": PARSER_NAME, "version": PARSER_VERSION},
+        "chain": {
+            "chain_id": chain.chain_id,
+            "author_chain_id": chain.author_chain_id,
+            "entity_id": chain.entity_id,
+            "sequence": chain.sequence,
+            "residue_start": chain.residue_start,
+            "residue_end": chain.residue_end,
+            "residue_count": chain.residue_count,
+            "atom_count": chain.atom_count,
+            "missing_residue_positions": list(chain.missing_residue_positions),
+            "residue_numbering_policy": (
+                "mmCIF label_seq_id; author_seq_id retained per atom"
+            ),
+        },
+        "validation": {
+            **asdict(validation),
+            "alignment_policy": ALIGNMENT_POLICY,
+            "minimum_identity": MIN_IDENTITY,
+            "minimum_partial_coverage": MIN_PARTIAL_COVERAGE,
+            "minimum_partial_length": MIN_PARTIAL_LENGTH,
+        },
+        "atoms": [asdict(atom) for atom in chain.atoms],
+    }
+
+
+def write_jsonl(path: Path, records: list[dict[str, Any]]) -> None:
+    """Write normalized chain records as UTF-8 JSON Lines."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as output:
+        for record in records:
+            output.write(json.dumps(record, sort_keys=True) + "\\n")
