@@ -43,6 +43,7 @@ class AtomRecord:
     chain_id: str
     author_chain_id: str | None
     residue_number: int
+    author_residue_number: int | None
     insertion_code: str | None
     x: float
     y: float
@@ -62,6 +63,7 @@ class ParsedChain:
     residue_end: int
     residue_count: int
     atom_count: int
+    missing_residue_positions: tuple[int, ...]
     atoms: tuple[AtomRecord, ...]
 
 
@@ -230,6 +232,10 @@ def parse_mmcif(path: Path, *, model_number: int = 1) -> list[ParsedChain]:
                         chain_id=chain,
                         author_chain_id=author_chain,
                         residue_number=_int(seq_id, "label_seq_id"),
+                        author_residue_number=(
+                            _int(_value(row, "_atom_site.auth_seq_id"), "auth_seq_id")
+                            if _value(row, "_atom_site.auth_seq_id") is not None else None
+                        ),
                         insertion_code=_value(row, "_atom_site.pdbx_PDB_ins_code"),
                         x=x, y=y, z=z,
                         occupancy=_float(_value(row, "_atom_site.occupancy"), "occupancy"),
@@ -271,6 +277,10 @@ def parse_mmcif(path: Path, *, model_number: int = 1) -> list[ParsedChain]:
                 residue_end=numbers[-1],
                 residue_count=len(numbers),
                 atom_count=len(chosen),
+                missing_residue_positions=tuple(
+                    position for position in range(1, len(entity_sequences[entity_id]) + 1)
+                    if position not in residue_names
+                ),
                 atoms=tuple(sorted(chosen.values(), key=lambda item: (item.residue_number, item.atom_name))),
             )
         )
@@ -334,6 +344,8 @@ def normalized_chain_record(chain: ParsedChain, validation: ChainValidation) -> 
             "residue_end": chain.residue_end,
             "residue_count": chain.residue_count,
             "atom_count": chain.atom_count,
+            "missing_residue_positions": list(chain.missing_residue_positions),
+            "residue_numbering_policy": "mmCIF label_seq_id; author_seq_id retained per atom",
         },
         "validation": {
             **asdict(validation),
