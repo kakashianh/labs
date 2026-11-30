@@ -117,17 +117,17 @@ def test_parse_mmcif_supports_scalar_entity_and_asym_metadata(tmp_path: Path) ->
     sequence = "ACDEFGHIKLMNPQRSTVWYACDEFGHIKL"
     content = _mmcif(sequence)
     content = content.replace(
-        "loop_\\n_entity_poly.entity_id\\n_entity_poly.type\\n"
-        "_entity_poly.pdbx_seq_one_letter_code_can\\n"
-        f"1 'polypeptide(L)' {sequence}\\n#",
-        "_entity_poly.entity_id 1\\n"
-        "_entity_poly.type 'polypeptide(L)'\\n"
-        "_entity_poly.pdbx_seq_one_letter_code_can\\n"
-        f";{sequence}\\n;\\n#",
+        "loop_\n_entity_poly.entity_id\n_entity_poly.type\n"
+        "_entity_poly.pdbx_seq_one_letter_code_can\n"
+        f"1 'polypeptide(L)' {sequence}\n#",
+        "_entity_poly.entity_id 1\n"
+        "_entity_poly.type 'polypeptide(L)'\n"
+        "_entity_poly.pdbx_seq_one_letter_code_can\n"
+        f";{sequence}\n;\n#",
     )
     content = content.replace(
-        "loop_\\n_struct_asym.id\\n_struct_asym.entity_id\\nA 1\\n#",
-        "_struct_asym.entity_id 1\\n_struct_asym.id A\\n#",
+        "loop_\n_struct_asym.id\n_struct_asym.entity_id\nA 1\n#",
+        "_struct_asym.entity_id 1\n_struct_asym.id A\n#",
     )
     path = tmp_path / "scalar-metadata.cif"
     path.write_text(content, encoding="utf-8")
