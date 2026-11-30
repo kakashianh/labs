@@ -35,9 +35,7 @@ AA1_TO_3 = {
 }
 
 
-def _mmcif(
-    sequence: str, *, chain: str = "A", omit_positions: set[int] | None = None
-) -> str:
+def _mmcif(sequence: str, *, chain: str = "A", omit_positions: set[int] | None = None) -> str:
     atom_headers = [
         "_atom_site.group_PDB",
         "_atom_site.id",
