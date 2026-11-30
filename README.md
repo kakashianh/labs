@@ -145,3 +145,15 @@ uv run --locked protein3d uniprot-bootstrap --all
 ```
 
 See [UniProt bootstrap operations](docs/ingestion/uniprot-bootstrap.md) for configuration, provenance, validation queries, and resume behavior. PP-13 requires at least one resolved human UniProt mapping and fails preflight when the cohort is empty.
+
+
+### mmCIF parsing and verified chain associations (PP-21)
+
+After the AlphaFold crawler has stored mmCIF artifacts, parse and validate a bounded sample:
+
+```bash
+uv run --locked protein3d structure-parse --limit 10 \
+  --output-dir data/processed/structures
+```
+
+Only sequence-validated chain mappings are persisted in `structure_protein_chains`; metadata-only backfills are treated as provisional until revalidated. See [PP-21 parser contract](docs/structures/mmcif-parser.md) for residue numbering, sequence thresholds, provenance, and limitations.
