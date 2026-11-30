@@ -111,3 +111,35 @@ def test_head_object_returns_none_when_object_is_missing() -> None:
             secret_key="secret",
         ).head_object("artifacts/missing.cif")
     assert size is None
+
+
+
+@pytest.mark.unit
+def test_get_file_includes_actionable_s3_error_details(tmp_path: Path) -> None:
+    connection = MagicMock()
+    response = MagicMock()
+    response.status = 403
+    response.read.return_value = (
+        b"<Error><Code>AccessDenied</Code>"
+        b"<Message>Access Denied</Message>"
+        b"<RequestId>request-123</RequestId></Error>"
+    )
+    connection.getresponse.return_value = response
+    with patch(
+        "protein3d.ingestion.minio_storage.http.client.HTTPConnection",
+        return_value=connection,
+    ):
+        store = MinioObjectStore(
+            endpoint="localhost:9000",
+            bucket="protein3d-artifacts",
+            access_key="user",
+            secret_key="secret",
+        )
+        with pytest.raises(RuntimeError) as exc_info:
+            store.get_file("artifacts/model.cif", tmp_path / "model.cif")
+
+    message = str(exc_info.value)
+    assert "HTTP 403" in message
+    assert "AccessDenied" in message
+    assert "Access Denied" in message
+    assert "request-123" in message
