@@ -241,7 +241,7 @@ def process_structures(
     """Process only successful PP-13 records from the supplied JSONL manifest."""
     if limit < 1 or limit > 10_000:
         raise ValueError("limit must be between 1 and 10000")
-    manifest_records: list[dict[str, Any]] = []
+    manifest_records_by_key: dict[tuple[str, str], dict[str, Any]] = {}
     try:
         with manifest_path.open(encoding="utf-8") as manifest:
             for line_number, line in enumerate(manifest, start=1):
@@ -258,11 +258,17 @@ def process_structures(
                     and record.get("status") == "downloaded"
                     and isinstance(record.get("artifact"), dict)
                 ):
-                    manifest_records.append(record)
+                    key = (
+                        str(record.get("model_entity_id") or ""),
+                        str(record.get("source_version") or "unversioned"),
+                    )
+                    if key[0]:
+                        manifest_records_by_key[key] = record
     except OSError as exc:
         raise StructureProcessingError(f"Unable to read PP-13 manifest: {exc}") from exc
 
     results: list[StructureResult] = []
+    manifest_records = list(manifest_records_by_key.values())
     for record in manifest_records[:limit]:
         source_version = record.get("source_version") or "unversioned"
         structure = session.scalar(
