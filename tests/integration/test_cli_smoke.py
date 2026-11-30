@@ -43,3 +43,16 @@ def test_uniprot_bootstrap_help_exposes_safe_sample_and_full_modes() -> None:
     assert "--all" in result.stdout
     assert "--proteome" in result.stdout
     assert "--manifest" in result.stdout
+
+
+@pytest.mark.integration
+def test_structure_parse_help_exposes_bounded_options() -> None:
+    result = subprocess.run(
+        ["uv", "run", "--locked", "protein3d", "structure-parse", "--help"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0
+    assert "--limit" in result.stdout
+    assert "--output-dir" in result.stdout
