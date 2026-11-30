@@ -152,8 +152,7 @@ def _loops(tokens: list[str]) -> list[tuple[list[str], list[list[str]]]]:
         if len(values) % len(headers):
             raise MMCIFParseError(f"Incomplete mmCIF loop for {headers[0]}")
         rows = [
-            values[offset : offset + len(headers)]
-            for offset in range(0, len(values), len(headers))
+            values[offset : offset + len(headers)] for offset in range(0, len(values), len(headers))
         ]
         loops.append((headers, rows))
     return loops
@@ -262,15 +261,14 @@ def parse_mmcif(path: Path, *, model_number: int = 1) -> list[ParsedChain]:
                         residue_number=_int(seq_id, "label_seq_id"),
                         author_residue_number=(
                             _int(_value(row, "_atom_site.auth_seq_id"), "auth_seq_id")
-                            if _value(row, "_atom_site.auth_seq_id") is not None else None
+                            if _value(row, "_atom_site.auth_seq_id") is not None
+                            else None
                         ),
                         insertion_code=_value(row, "_atom_site.pdbx_PDB_ins_code"),
                         x=x,
                         y=y,
                         z=z,
-                        occupancy=_float(
-                            _value(row, "_atom_site.occupancy"), "occupancy"
-                        ),
+                        occupancy=_float(_value(row, "_atom_site.occupancy"), "occupancy"),
                         b_factor=_float(
                             _value(row, "_atom_site.B_iso_or_equiv"),
                             "B_iso_or_equiv",
@@ -437,9 +435,7 @@ def validate_chain_sequence(chain: ParsedChain, canonical_sequence: str) -> Chai
     )
 
 
-def normalized_chain_record(
-    chain: ParsedChain, validation: ChainValidation
-) -> dict[str, Any]:
+def normalized_chain_record(chain: ParsedChain, validation: ChainValidation) -> dict[str, Any]:
     """Return a JSON-serializable, versioned chain/atom record."""
     return {
         "schema_version": "1.0.0",
@@ -455,9 +451,7 @@ def normalized_chain_record(
             "atom_count": chain.atom_count,
             "missing_residue_positions": list(chain.missing_residue_positions),
             "warnings": list(chain.warnings),
-            "residue_numbering_policy": (
-                "mmCIF label_seq_id; author_seq_id retained per atom"
-            ),
+            "residue_numbering_policy": ("mmCIF label_seq_id; author_seq_id retained per atom"),
         },
         "validation": {
             **asdict(validation),
