@@ -347,7 +347,7 @@ def validate_chain_sequence(chain: ParsedChain, canonical_sequence: str) -> Chai
     coverage = matches / max(len(canonical), 1)
     start = min(matched_positions) if matched_positions else None
     end = max(matched_positions) if matched_positions else None
-    if identity >= MIN_IDENTITY and coverage >= 0.95:
+    if identity == 1.0 and coverage >= 0.95:
         outcome = "exact_match"
         reason = None
     elif (
