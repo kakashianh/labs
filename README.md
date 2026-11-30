@@ -152,8 +152,9 @@ See [UniProt bootstrap operations](docs/ingestion/uniprot-bootstrap.md) for conf
 After the AlphaFold crawler has stored mmCIF artifacts, parse and validate a bounded sample:
 
 ```bash
-uv run --locked protein3d structure-parse --limit 10 \
-  --output-dir data/processed/structures
+uv run --locked protein3d structure-parse \
+  --manifest data/manifests/alphafold-live-sample.jsonl \
+  --limit 10 --output-dir data/processed/structures
 ```
 
 Only sequence-validated chain mappings are persisted in `structure_protein_chains`; metadata-only backfills are treated as provisional until revalidated. See [PP-21 parser contract](docs/structures/mmcif-parser.md) for residue numbering, sequence thresholds, provenance, and limitations.
