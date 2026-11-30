@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import hashlib
-import uuid
 from pathlib import Path
 from typing import cast
 
@@ -172,8 +171,14 @@ def test_parser_revalidates_provisional_rows_and_removes_mismatches(
                 )
 
                 assert len(results) == 2
-                good_result = next(item for item in results if item.source_structure_id == "AF-PP21-GOOD")
-                bad_result = next(item for item in results if item.source_structure_id == "AF-PP21-BAD")
+                good_result = next(
+                    item for item in results
+                    if item.source_structure_id == "AF-PP21-GOOD"
+                )
+                bad_result = next(
+                    item for item in results
+                    if item.source_structure_id == "AF-PP21-BAD"
+                )
                 assert good_result.verified_associations == 1
                 assert bad_result.mismatching_chains == 1
                 assert session.scalar(
@@ -186,8 +191,14 @@ def test_parser_revalidates_provisional_rows_and_removes_mismatches(
                         StructureProteinChain.structure_id == bad.structure_id
                     )
                 ) == 0
-                assert good.metadata_json["pp21_chain_validation"]["A"]["outcome"] == "exact_match"
-                assert bad.metadata_json["pp21_chain_validation"]["A"]["outcome"] == "mismatch"
+                assert (
+                    good.metadata_json["pp21_chain_validation"]["A"]["outcome"]
+                    == "exact_match"
+                )
+                assert (
+                    bad.metadata_json["pp21_chain_validation"]["A"]["outcome"]
+                    == "mismatch"
+                )
 
                 process_structures(
                     session,
