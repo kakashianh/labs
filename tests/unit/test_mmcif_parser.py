@@ -98,6 +98,7 @@ def test_parse_mmcif_extracts_chain_sequence_residue_range_and_atoms(tmp_path: P
 
     chains = parse_mmcif(path)
 
+    assert chains == parse_mmcif(path)
     assert len(chains) == 1
     chain = chains[0]
     assert chain.chain_id == "A"
