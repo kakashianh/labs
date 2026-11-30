@@ -55,4 +55,5 @@ def test_structure_parse_help_exposes_bounded_options() -> None:
     )
     assert result.returncode == 0
     assert "--limit" in result.stdout
+    assert "--manifest" in result.stdout
     assert "--output-dir" in result.stdout
