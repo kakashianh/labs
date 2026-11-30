@@ -155,19 +155,11 @@ def process_structure(
             elif validation.outcome == "ambiguous":
                 ambiguous += 1
                 if row is not None and row.protein_id == protein.protein_id:
-                    previous = structure.metadata_json.get("pp21_chain_validation", {}).get(
-                        chain_id, {}
-                    )
-                    if previous.get("outcome") not in {"exact_match", "partial_match"}:
-                        session.delete(row)
+                    session.delete(row)
             else:
                 mismatching += 1
                 if row is not None and row.protein_id == protein.protein_id:
-                    previous = structure.metadata_json.get("pp21_chain_validation", {}).get(
-                        chain_id, {}
-                    )
-                    if previous.get("outcome") not in {"exact_match", "partial_match"}:
-                        session.delete(row)
+                    session.delete(row)
             outcomes[chain_id] = {
                 "outcome": validation.outcome,
                 "sequence_identity": validation.sequence_identity,
