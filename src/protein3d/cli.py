@@ -212,7 +212,7 @@ def _run_structure_parse(limit: int, output_dir: Path, manifest: Path) -> int:
                 f"{item.source_structure_id}: status={item.status}, "
                 f"chains={item.parsed_chains}, verified={item.verified_associations}, "
                 f"ambiguous={item.ambiguous_chains}, mismatch={item.mismatching_chains}, "
-                f"output={item.output_path}"
+                f"output={item.output_path}, reason={item.reason}"
             )
         return 1 if failed else 0
     finally:
