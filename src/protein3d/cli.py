@@ -34,7 +34,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parse_structures.add_argument("--limit", type=int, default=10)
     parse_structures.add_argument(
-        "--manifest", type=Path, required=True,
+        "--manifest",
+        type=Path,
+        required=True,
         help="PP-13 JSONL manifest containing downloaded and verified structures",
     )
     parse_structures.add_argument(
@@ -169,10 +171,6 @@ def _run_uniprot_bootstrap(
         engine.dispose()
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
-
-
 def _run_structure_parse(limit: int, output_dir: Path, manifest: Path) -> int:
     from protein3d.ingestion.minio_storage import MinioObjectStore
     from protein3d.metadata.database import build_engine, build_session_factory
@@ -218,3 +216,7 @@ def _run_structure_parse(limit: int, output_dir: Path, manifest: Path) -> int:
         return 0
     finally:
         engine.dispose()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
