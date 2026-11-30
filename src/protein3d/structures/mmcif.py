@@ -175,7 +175,7 @@ def _int(value: str | None, field: str) -> int:
 
 
 def _float(value: str | None, field: str) -> float | None:
-    if value in (None, ".", "?"):
+    if value is None or value in {".", "?"}:
         return None
     try:
         return float(value)
