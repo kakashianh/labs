@@ -113,6 +113,35 @@ def test_parse_mmcif_extracts_chain_sequence_residue_range_and_atoms(tmp_path: P
 
 
 @pytest.mark.unit
+def test_parse_mmcif_supports_scalar_entity_and_asym_metadata(tmp_path: Path) -> None:
+    sequence = "ACDEFGHIKLMNPQRSTVWYACDEFGHIKL"
+    content = _mmcif(sequence)
+    content = content.replace(
+        "loop_\\n_entity_poly.entity_id\\n_entity_poly.type\\n"
+        "_entity_poly.pdbx_seq_one_letter_code_can\\n"
+        f"1 'polypeptide(L)' {sequence}\\n#",
+        "_entity_poly.entity_id 1\\n"
+        "_entity_poly.type 'polypeptide(L)'\\n"
+        "_entity_poly.pdbx_seq_one_letter_code_can\\n"
+        f";{sequence}\\n;\\n#",
+    )
+    content = content.replace(
+        "loop_\\n_struct_asym.id\\n_struct_asym.entity_id\\nA 1\\n#",
+        "_struct_asym.entity_id 1\\n_struct_asym.id A\\n#",
+    )
+    path = tmp_path / "scalar-metadata.cif"
+    path.write_text(content, encoding="utf-8")
+
+    chains = parse_mmcif(path)
+
+    assert len(chains) == 1
+    assert chains[0].chain_id == "A"
+    assert chains[0].entity_id == "1"
+    assert chains[0].sequence == sequence
+    assert chains[0].atom_count == len(sequence)
+
+
+@pytest.mark.unit
 def test_exact_sequence_is_accepted(tmp_path: Path) -> None:
     sequence = "ACDEFGHIKLMNPQRSTVWYACDEFGHIKL"
     path = tmp_path / "exact.cif"
