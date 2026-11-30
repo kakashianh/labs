@@ -294,7 +294,19 @@ def process_structures(
             )
             session.commit()
             results.append(result)
-        except Exception:
+        except Exception as exc:
             session.rollback()
-            raise
+            results.append(
+                StructureResult(
+                    structure_id=str(structure.structure_id),
+                    source_structure_id=structure.source_structure_id,
+                    status="failed",
+                    parsed_chains=0,
+                    verified_associations=0,
+                    ambiguous_chains=0,
+                    mismatching_chains=0,
+                    output_path=None,
+                    reason=f"{type(exc).__name__}: {exc}",
+                )
+            )
     return results
