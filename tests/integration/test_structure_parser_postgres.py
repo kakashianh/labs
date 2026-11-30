@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 from typing import cast
 
@@ -162,11 +163,35 @@ def test_parser_revalidates_provisional_rows_and_removes_mismatches(
                         }
                     ),
                 )
+                manifest_path = tmp_path / "pp13-manifest.jsonl"
+                manifest_records = [
+                    {
+                        "source": "alphafold_db",
+                        "status": "downloaded",
+                        "protein_id": str(protein.protein_id),
+                        "model_entity_id": structure.source_structure_id,
+                        "source_version": "1",
+                        "artifact": {
+                            "object_key": f"artifacts/pp21/{name}.cif",
+                            "size_bytes": len(payload),
+                            "sha256": hashlib.sha256(payload).hexdigest(),
+                        },
+                    }
+                    for structure, name, payload in (
+                        (good, "good", good_payload),
+                        (bad, "bad", bad_payload),
+                    )
+                ]
+                manifest_path.write_text(
+                    "\\n".join(json.dumps(record) for record in manifest_records) + "\\n",
+                    encoding="utf-8",
+                )
                 results = process_structures(
                     session,
                     object_store=store,
                     bucket="protein3d-artifacts",
                     output_dir=tmp_path / "normalized",
+                    manifest_path=manifest_path,
                     limit=10,
                 )
 
