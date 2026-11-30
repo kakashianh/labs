@@ -113,7 +113,6 @@ def test_head_object_returns_none_when_object_is_missing() -> None:
     assert size is None
 
 
-
 @pytest.mark.unit
 def test_get_file_includes_actionable_s3_error_details(tmp_path: Path) -> None:
     connection = MagicMock()
