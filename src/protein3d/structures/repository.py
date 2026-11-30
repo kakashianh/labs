@@ -5,7 +5,6 @@ import tempfile
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 from urllib.parse import urlsplit
 
 from sqlalchemy import select
@@ -67,24 +66,6 @@ def _expected_protein(session: Session, structure: Structure) -> Protein:
             f"Cannot resolve a canonical protein sequence for structure {structure.structure_id}"
         )
     return protein
-
-
-def _load_coordinate(
-    structure: Structure, object_store: MinioObjectStore, expected_bucket: str, destination: Path
-) -> None:
-    parsed = urlsplit(structure.storage_uri)
-    if parsed.scheme != "s3" or parsed.netloc != expected_bucket:
-        raise StructureProcessingError(
-            f"Unexpected structure storage URI: {structure.storage_uri}"
-        )
-    object_key = parsed.path.lstrip("/")
-    if not object_key or any(part in {"", ".", ".."} for part in object_key.split("/")):
-        raise StructureProcessingError("Unsafe object key in structure storage URI")
-    size, checksum = object_store.get_file(object_key, destination)
-    artifact = None
-    # Caller verifies the checksum against the artifact row before parsing.
-    if size <= 0 or not checksum:
-        raise StructureProcessingError("Downloaded structure artifact is empty")
 
 
 def process_structure(
