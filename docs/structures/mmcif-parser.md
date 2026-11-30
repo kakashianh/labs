@@ -9,8 +9,9 @@ PP-13 downloads AlphaFold DB mmCIF files, verifies their MinIO objects, and writ
 After PP-11 PostgreSQL and MinIO are healthy and PP-13 has populated structures/artifacts:
 
 ```bash
-uv run --locked protein3d structure-parse --limit 10 \
-  --output-dir data/processed/structures
+uv run --locked protein3d structure-parse \
+  --manifest data/manifests/alphafold-live-sample.jsonl \
+  --limit 10 --output-dir data/processed/structures
 ```
 
 The default limit is 10 and the accepted range is 1–10,000. Output is JSONL, one record per parsed chain, including atom coordinates. Do not commit generated output; keep it in the configured local data/output area.
