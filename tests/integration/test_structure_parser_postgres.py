@@ -1,4 +1,5 @@
 """PostgreSQL integration tests for PP-21 validated chain association persistence."""
+
 from __future__ import annotations
 
 import hashlib
@@ -238,19 +239,16 @@ def test_parser_revalidates_provisional_rows_and_removes_mismatches(
                     )
                     == 1
                 )
-                assert session.scalar(
-                    select(func.count()).select_from(StructureProteinChain).where(
-                        StructureProteinChain.structure_id == bad.structure_id
+                assert (
+                    session.scalar(
+                        select(func.count())
+                        .select_from(StructureProteinChain)
+                        .where(StructureProteinChain.structure_id == bad.structure_id)
                     )
-                ) == 0
-                assert (
-                    good.metadata_json["pp21_chain_validation"]["A"]["outcome"]
-                    == "exact_match"
+                    == 0
                 )
-                assert (
-                    bad.metadata_json["pp21_chain_validation"]["A"]["outcome"]
-                    == "mismatch"
-                )
+                assert good.metadata_json["pp21_chain_validation"]["A"]["outcome"] == "exact_match"
+                assert bad.metadata_json["pp21_chain_validation"]["A"]["outcome"] == "mismatch"
 
                 process_structures(
                     session,
