@@ -28,6 +28,21 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="maximum resolved UniProt mappings to process (default: configured safe limit)",
     )
+    parse_structures = commands.add_parser(
+        "structure-parse",
+        help="parse AlphaFold mmCIF artifacts and validate chain-to-protein mappings",
+    )
+    parse_structures.add_argument("--limit", type=int, default=10)
+    parse_structures.add_argument(
+        "--manifest",
+        type=Path,
+        required=True,
+        help="PP-13 JSONL manifest containing downloaded and verified structures",
+    )
+    parse_structures.add_argument(
+        "--output-dir", type=Path, default=Path("data/processed/structures")
+    )
+
     bootstrap = commands.add_parser(
         "uniprot-bootstrap",
         help="bootstrap the UniProt human reference-proteome cohort into PostgreSQL",
@@ -70,6 +85,8 @@ def main() -> int:
     args = parser.parse_args()
     if args.command == "alphafold-crawl":
         return _run_alphafold_crawl(args.sample_limit, args.manifest)
+    if args.command == "structure-parse":
+        return _run_structure_parse(args.limit, args.output_dir, args.manifest)
     if args.command == "uniprot-bootstrap":
         return _run_uniprot_bootstrap(
             args.sample_limit, args.all, args.proteome, args.taxonomy_id, args.manifest
@@ -150,6 +167,54 @@ def _run_uniprot_bootstrap(
             f"manifest={summary.manifest_path}"
         )
         return 0
+    finally:
+        engine.dispose()
+
+
+def _run_structure_parse(limit: int, output_dir: Path, manifest: Path) -> int:
+    from protein3d.ingestion.minio_storage import MinioObjectStore
+    from protein3d.metadata.database import build_engine, build_session_factory
+    from protein3d.structures.repository import process_structures
+
+    settings = get_settings()
+    engine = build_engine(settings)
+    factory = build_session_factory(engine)
+    object_store = MinioObjectStore(
+        endpoint=settings.object_storage_endpoint,
+        bucket=settings.object_storage_bucket,
+        access_key=settings.object_storage_access_key,
+        secret_key=settings.object_storage_secret_key.get_secret_value(),
+        secure=settings.object_storage_secure,
+        timeout_seconds=settings.external_request_timeout_seconds,
+    )
+    try:
+        with factory() as session:
+            results = process_structures(
+                session,
+                object_store=object_store,
+                bucket=settings.object_storage_bucket,
+                output_dir=output_dir,
+                manifest_path=manifest,
+                limit=limit,
+            )
+        verified = sum(item.verified_associations for item in results)
+        ambiguous = sum(item.ambiguous_chains for item in results)
+        mismatches = sum(item.mismatching_chains for item in results)
+        failed = sum(item.status == "failed" for item in results)
+        print(
+            "Structure parsing finished: "
+            f"structures={len(results)}, verified_associations={verified}, "
+            f"ambiguous_chains={ambiguous}, mismatching_chains={mismatches}, "
+            f"failed_structures={failed}, manifest={manifest}, output_dir={output_dir}"
+        )
+        for item in results:
+            print(
+                f"{item.source_structure_id}: status={item.status}, "
+                f"chains={item.parsed_chains}, verified={item.verified_associations}, "
+                f"ambiguous={item.ambiguous_chains}, mismatch={item.mismatching_chains}, "
+                f"output={item.output_path}, reason={item.reason}"
+            )
+        return 1 if failed else 0
     finally:
         engine.dispose()
 

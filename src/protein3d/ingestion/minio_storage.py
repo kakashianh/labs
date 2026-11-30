@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import http.client
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -187,8 +188,10 @@ class MinioObjectStore:
             )
             response = connection.getresponse()
             if response.status != 200:
-                response.read()
-                raise RuntimeError(f"MinIO object GET returned HTTP {response.status}")
+                error_body = response.read(4096)
+                detail = _s3_error_detail(error_body)
+                suffix = f": {detail}" if detail else ""
+                raise RuntimeError(f"MinIO object GET returned HTTP {response.status}{suffix}")
             destination.parent.mkdir(parents=True, exist_ok=True)
             with destination.open("wb") as output:
                 while chunk := response.read(1024 * 1024):
@@ -202,3 +205,21 @@ class MinioObjectStore:
 
 def _sign(key: bytes, value: str) -> bytes:
     return hmac.new(key, value.encode(), hashlib.sha256).digest()
+
+
+def _s3_error_detail(body: bytes) -> str | None:
+    """Extract safe, actionable fields from an S3-compatible XML error response."""
+    if not body:
+        return None
+    try:
+        root = ET.fromstring(body)
+    except ET.ParseError:
+        return body.decode("utf-8", errors="replace")[:500] or None
+
+    fields = {child.tag.rsplit("}", maxsplit=1)[-1]: (child.text or "").strip() for child in root}
+    parts = [
+        f"{name}={fields[name]}"
+        for name in ("Code", "Message", "RequestId", "HostId")
+        if fields.get(name)
+    ]
+    return "; ".join(parts) or None
