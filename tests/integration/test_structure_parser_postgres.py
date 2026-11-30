@@ -223,20 +223,21 @@ def test_parser_revalidates_provisional_rows_and_removes_mismatches(
 
                 assert len(results) == 2
                 good_result = next(
-                    item for item in results
-                    if item.source_structure_id == "AF-PP21-GOOD"
+                    item for item in results if item.source_structure_id == "AF-PP21-GOOD"
                 )
                 bad_result = next(
-                    item for item in results
-                    if item.source_structure_id == "AF-PP21-BAD"
+                    item for item in results if item.source_structure_id == "AF-PP21-BAD"
                 )
                 assert good_result.verified_associations == 1
                 assert bad_result.mismatching_chains == 1
-                assert session.scalar(
-                    select(func.count()).select_from(StructureProteinChain).where(
-                        StructureProteinChain.structure_id == good.structure_id
+                assert (
+                    session.scalar(
+                        select(func.count())
+                        .select_from(StructureProteinChain)
+                        .where(StructureProteinChain.structure_id == good.structure_id)
                     )
-                ) == 1
+                    == 1
+                )
                 assert session.scalar(
                     select(func.count()).select_from(StructureProteinChain).where(
                         StructureProteinChain.structure_id == bad.structure_id
