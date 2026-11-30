@@ -414,4 +414,4 @@ def write_jsonl(path: Path, records: list[dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as output:
         for record in records:
-            output.write(json.dumps(record, sort_keys=True) + "\\n")
+            output.write(json.dumps(record, sort_keys=True) + "\n")
