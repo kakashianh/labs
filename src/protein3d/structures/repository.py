@@ -1,4 +1,5 @@
 """PP-21 orchestration and transactional persistence for parsed structures."""
+
 from __future__ import annotations
 
 import json
@@ -122,7 +123,8 @@ def process_structure(
         chains = parse_mmcif(local_path)
         validations = [validate_chain_sequence(chain, protein.sequence or "") for chain in chains]
         accepted = [
-            validation for validation in validations
+            validation
+            for validation in validations
             if validation.outcome in {"exact_match", "partial_match"}
         ]
         if len(accepted) > 1:
