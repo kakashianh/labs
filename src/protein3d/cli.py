@@ -34,6 +34,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parse_structures.add_argument("--limit", type=int, default=10)
     parse_structures.add_argument(
+        "--manifest", type=Path, required=True,
+        help="PP-13 JSONL manifest containing downloaded and verified structures",
+    )
+    parse_structures.add_argument(
         "--output-dir", type=Path, default=Path("data/processed/structures")
     )
 
@@ -80,7 +84,7 @@ def main() -> int:
     if args.command == "alphafold-crawl":
         return _run_alphafold_crawl(args.sample_limit, args.manifest)
     if args.command == "structure-parse":
-        return _run_structure_parse(args.limit, args.output_dir)
+        return _run_structure_parse(args.limit, args.output_dir, args.manifest)
     if args.command == "uniprot-bootstrap":
         return _run_uniprot_bootstrap(
             args.sample_limit, args.all, args.proteome, args.taxonomy_id, args.manifest
@@ -169,7 +173,7 @@ if __name__ == "__main__":
     raise SystemExit(main())
 
 
-def _run_structure_parse(limit: int, output_dir: Path) -> int:
+def _run_structure_parse(limit: int, output_dir: Path, manifest: Path) -> int:
     from protein3d.ingestion.minio_storage import MinioObjectStore
     from protein3d.metadata.database import build_engine, build_session_factory
     from protein3d.structures.repository import process_structures
@@ -192,6 +196,7 @@ def _run_structure_parse(limit: int, output_dir: Path) -> int:
                 object_store=object_store,
                 bucket=settings.object_storage_bucket,
                 output_dir=output_dir,
+                manifest_path=manifest,
                 limit=limit,
             )
         verified = sum(item.verified_associations for item in results)
@@ -201,7 +206,7 @@ def _run_structure_parse(limit: int, output_dir: Path) -> int:
             "Structure parsing finished: "
             f"structures={len(results)}, verified_associations={verified}, "
             f"ambiguous_chains={ambiguous}, mismatching_chains={mismatches}, "
-            f"output_dir={output_dir}"
+            f"manifest={manifest}, output_dir={output_dir}"
         )
         for item in results:
             print(
