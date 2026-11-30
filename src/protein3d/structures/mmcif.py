@@ -213,7 +213,10 @@ def parse_mmcif(path: Path, *, model_number: int = 1) -> list[ParsedChain]:
                 x = _float(_value(row, "_atom_site.Cartn_x"), "Cartn_x")
                 y = _float(_value(row, "_atom_site.Cartn_y"), "Cartn_y")
                 z = _float(_value(row, "_atom_site.Cartn_z"), "Cartn_z")
-                if None in (atom_name, atom_id, element, x, y, z):
+                if (
+                    atom_name is None or atom_id is None or element is None
+                    or x is None or y is None or z is None
+                ):
                     continue
                 author_chain = _value(row, "_atom_site.auth_asym_id")
                 author_ids[chain] = author_chain
