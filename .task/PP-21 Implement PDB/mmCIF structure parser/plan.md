@@ -27,7 +27,7 @@ Use the project-owned, versioned mmCIF parser for the AlphaFold input contract. 
 - [x] Pin the project-owned parser contract/version (`protein3d-mmcif` 1.0.0); support mmCIF only in this increment
 - [x] Define label-chain identity and first-coordinate-model policy
 - [x] Define missing polymer positions, deterministic blank/A alternate-location preference, and modified/unknown residue mapping
-- [ ] Map structure accession to canonical protein accession through PP-13 metadata and PP-20 canonical protein records
+- [x] Resolve the canonical target through the PP-13 internal UUID and resolved UniProt accession mapping, then validate against the PP-20 canonical sequence
 
 ### Step 2 — Implement file discovery and parsing
 
@@ -38,7 +38,7 @@ Read only validated structure manifests and convert files into a normalized inte
 - [x] Parse first model, polymer chains, residues, atoms, and Cartesian coordinates
 - [x] Preserve label/auth chain IDs, label/auth residue numbering, insertion codes, and residue names
 - [x] Emit per-chain warnings and isolate per-structure failures in run results
-- [ ] Extract the observed chain sequence and the actual residue-numbering range from parsed mmCIF records; do not blindly copy sequence range values from AlphaFold API metadata
+- [x] Extract the observed chain sequence and actual residue-numbering range from parsed mmCIF records; do not copy sequence ranges from AlphaFold API metadata
 
 ### Step 3 — Validate sequence and structural identity
 
@@ -51,7 +51,7 @@ Check parsed chain sequence against expected protein sequence and record coverag
 - [x] Resolve and persist the project-owned protein UUID; external accessions remain provenance only
 - [x] Evaluate each parsed chain independently and mark multiple qualifying chains ambiguous
 - [x] Define exact (100% identity, >=95% coverage), partial (>=95% identity, >=20% coverage, >=30 matched residues), ambiguous, and mismatch outcomes
-- [ ] Treat AlphaFold metadata (`protein_id`, accession, `chainId`, sequence start/end) as candidate hints to validate, not as a substitute for parsing and sequence comparison
+- [x] Treat AlphaFold metadata (`protein_id`, accession, `chainId`, sequence start/end) as candidate hints to validate, not as a substitute for parsing and sequence comparison
 
 ### Step 4 — Persist verified chain-to-protein associations
 
@@ -73,7 +73,7 @@ Expose normalized structure records and fixtures for feature extraction tasks.
 **To-do**
 - [x] Define normalized JSONL schema version 1.0.0
 - [x] Add synthetic unit fixtures covering valid, incomplete, multi-chain, fragment, mismatch, and atomless/corrupt inputs
-- [ ] Test deterministic parsing, association persistence, idempotent reruns, conflict handling, and graceful failure
+- [x] Test deterministic parsing, association persistence, idempotent reruns, conflict handling, and graceful per-structure failure
 - [x] Document format, numbering, units, alignment thresholds, provenance, CLI, and limitations
 
 ## 4. Deliverables
