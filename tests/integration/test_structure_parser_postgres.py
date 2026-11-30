@@ -136,7 +136,12 @@ def test_parser_revalidates_provisional_rows_and_removes_mismatches(
                     sequence=SEQUENCE,
                     organism_id="9606",
                 )
-                session.add(protein)
+                other_protein = Protein(
+                    canonical_accession="Q9OTHER",
+                    sequence="W" * len(SEQUENCE),
+                    organism_id="9606",
+                )
+                session.add_all([protein, other_protein])
                 session.flush()
                 good = Structure(
                     source="alphafold_db",
@@ -154,11 +159,25 @@ def test_parser_revalidates_provisional_rows_and_removes_mismatches(
                     storage_uri=bad_uri,
                     metadata_json={"protein_id": str(protein.protein_id), "accession": "Q9TEST1"},
                 )
-                session.add_all([good, bad])
+                conflict_uri = "s3://protein3d-artifacts/artifacts/pp21/conflict.cif"
+                conflict = Structure(
+                    source="alphafold_db",
+                    source_structure_id="AF-PP21-CONFLICT",
+                    source_version="1",
+                    structure_format="mmcif",
+                    storage_uri=conflict_uri,
+                    metadata_json={
+                        "protein_id": str(protein.protein_id),
+                        "accession": "Q9TEST1",
+                        "pp21_chain_validation": {"A": {"outcome": "exact_match"}},
+                    },
+                )
+                session.add_all([good, bad, conflict])
                 session.flush()
                 for structure, uri, payload in (
                     (good, good_uri, good_payload),
                     (bad, bad_uri, bad_payload),
+                    (conflict, conflict_uri, good_payload),
                 ):
                     session.add(
                         Artifact(
@@ -173,7 +192,10 @@ def test_parser_revalidates_provisional_rows_and_removes_mismatches(
                     session.add(
                         StructureProteinChain(
                             structure_id=structure.structure_id,
-                            protein_id=protein.protein_id,
+                            protein_id=(
+                                other_protein.protein_id
+                                if structure is conflict else protein.protein_id
+                            ),
                             chain_id="A",
                             residue_start=1,
                             residue_end=len(SEQUENCE),
@@ -187,6 +209,7 @@ def test_parser_revalidates_provisional_rows_and_removes_mismatches(
                         {
                             "artifacts/pp21/good.cif": good_payload,
                             "artifacts/pp21/bad.cif": bad_payload,
+                            "artifacts/pp21/conflict.cif": good_payload,
                         }
                     ),
                 )
@@ -207,6 +230,7 @@ def test_parser_revalidates_provisional_rows_and_removes_mismatches(
                     for structure, name, payload in (
                         (good, "good", good_payload),
                         (bad, "bad", bad_payload),
+                        (conflict, "conflict", good_payload),
                     )
                 ]
                 manifest_path.write_text(
@@ -222,15 +246,21 @@ def test_parser_revalidates_provisional_rows_and_removes_mismatches(
                     limit=10,
                 )
 
-                assert len(results) == 2
+                assert len(results) == 3
                 good_result = next(
                     item for item in results if item.source_structure_id == "AF-PP21-GOOD"
                 )
                 bad_result = next(
                     item for item in results if item.source_structure_id == "AF-PP21-BAD"
                 )
+                conflict_result = next(
+                    item for item in results
+                    if item.source_structure_id == "AF-PP21-CONFLICT"
+                )
                 assert good_result.verified_associations == 1
                 assert bad_result.mismatching_chains == 1
+                assert conflict_result.status == "failed"
+                assert "already assigned to another protein" in (conflict_result.reason or "")
                 assert (
                     session.scalar(
                         select(func.count())
@@ -249,6 +279,13 @@ def test_parser_revalidates_provisional_rows_and_removes_mismatches(
                 )
                 assert good.metadata_json["pp21_chain_validation"]["A"]["outcome"] == "exact_match"
                 assert bad.metadata_json["pp21_chain_validation"]["A"]["outcome"] == "mismatch"
+                conflict_association = session.scalar(
+                    select(StructureProteinChain).where(
+                        StructureProteinChain.structure_id == conflict.structure_id
+                    )
+                )
+                assert conflict_association is not None
+                assert conflict_association.protein_id == other_protein.protein_id
 
                 process_structures(
                     session,
