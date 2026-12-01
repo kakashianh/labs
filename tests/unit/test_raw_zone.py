@@ -91,7 +91,7 @@ def test_atomic_write_rejects_empty_content(tmp_path: Path) -> None:
 
 
 @pytest.mark.unit
-def test_verify_integrity_detects_corruption(tmp_path) -> None:
+def test_verify_integrity_detects_corruption(tmp_path: Path) -> None:
     path = tmp_path / "artifact"
     path.write_bytes(b"changed")
     with pytest.raises(ValueError, match="checksum mismatch"):
