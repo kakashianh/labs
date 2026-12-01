@@ -24,7 +24,10 @@ def test_manifest_record_serializes_versioned_envelope(tmp_path: Path) -> None:
         status=ManifestStatus.RAW,
         retrieved_at=datetime.now(UTC).isoformat(),
         object_key="raw/string/version=12.5/date=2026-12-01/ppi.tsv-aabbccdd.tsv",
-        object_uri="s3://protein3d-artifacts/artifacts/raw/string/ppi.tsv",
+        object_uri=(
+            "s3://protein3d-artifacts/artifacts/raw/string/version=12.5/"
+            "date=2026-12-01/ppi.tsv-aabbccdd.tsv"
+        ),
         checksum="a" * 64,
         checksum_algorithm="sha256",
         size_bytes=123,
@@ -111,6 +114,38 @@ def test_write_jsonl_record_requires_open_stream() -> None:
     stream = StringIO()
     write_jsonl_record(stream, {"z": 1, "a": 2})
     assert stream.getvalue() == '{"a":2,"z":1}\n'
+
+@pytest.mark.unit
+def test_manifest_rejects_uri_that_points_to_a_different_object() -> None:
+    with pytest.raises(ValueError, match="exact manifest object_key"):
+        IngestionManifestRecord(
+            source="string",
+            source_version="12.5",
+            status=ManifestStatus.RAW,
+            retrieved_at=datetime.now(UTC).isoformat(),
+            object_key="raw/string/expected.tsv",
+            object_uri="s3://protein3d-artifacts/artifacts/raw/string/other.tsv",
+        )
+
+
+@pytest.mark.unit
+def test_rejected_manifest_records_remain_inspectable(tmp_path: Path) -> None:
+    path = tmp_path / "rejected.jsonl"
+    record = IngestionManifestRecord(
+        source="string",
+        source_version="12.5",
+        status=ManifestStatus.REJECTED,
+        retrieved_at=datetime.now(UTC).isoformat(),
+        record_key="9606.ENSP000001:9606.ENSP000001",
+        reason_codes=("SELF_INTERACTION",),
+        metadata={"source_row": 17},
+    )
+    with JsonlManifestWriter(path) as writer:
+        writer.write(record)
+    parsed = parse_jsonl_manifest(path)
+    assert parsed[0]["status"] == "rejected"
+    assert parsed[0]["reason_codes"] == ["SELF_INTERACTION"]
+    assert parsed[0]["metadata"]["source_row"] == 17
 
 
 @pytest.mark.unit
