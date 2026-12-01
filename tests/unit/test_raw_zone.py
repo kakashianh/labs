@@ -75,7 +75,7 @@ def test_atomic_write_streams_hash_and_replaces_destination(tmp_path: Path) -> N
 
 
 @pytest.mark.unit
-def test_atomic_write_does_not_replace_destination_on_failure(tmp_path) -> None:
+def test_atomic_write_does_not_replace_destination_on_failure(tmp_path: Path) -> None:
     destination = tmp_path / "sample.tsv"
     destination.write_bytes(b"known-good")
     with pytest.raises(ValueError, match="size limit"):
