@@ -68,7 +68,7 @@ Implement a source adapter with deterministic batching, complete edge coverage, 
 - [x] Full-file filtering avoids cross-batch omissions; canonical undirected edge keys deduplicate AB/BA observations and count conflicts.
 - [x] Store exact compressed aliases and detailed-links source files in the PP-16 raw zone before parsing.
 - [x] Handle retryable HTTP/network failures, HTTP 429 `Retry-After`, permanent HTTP failures, size limits, and bounded retry count.
-- [ ] Persist database-level resource checkpoint/status transitions. Current implementation retains completed local downloads and `.part` files for HTTP Range resume, but does not yet publish per-resource checkpoint state to PostgreSQL.
+- [x] Persist each raw resource's completed status, object key/URI, checksum, size, URL, attempt count, and completion time in `dataset_runs.provenance`; retry restores missing local files from MinIO before redownloading.
 - [ ] Record partial failures and allow the run to remain incomplete/failed until all required partitions have been processed.
 
 ### Step 3 — Normalize and persist raw, validated, and rejected data
@@ -99,7 +99,7 @@ Validate source integrity, cohort membership, scores, mapping coverage, and outp
 - [x] Publish native confidence bands and mapped/eligible cohort coverage in the quality report.
 - [x] Derive normalized UUID endpoints exclusively from the PP-12A cohort query; no protein rows are created.
 - [x] Reuse PP-12's resolved UniProt mapping contract and exact STRING alias policy; PP-14 publishes a crosswalk without competing persistent mapping writes.
-- [ ] Automated fixture tests cover deterministic keys and resumable HTTP Range downloads; live same-run MinIO/DB rerun and interrupted full crawl still require integration/live validation.
+- [x] Automated tests cover deterministic edge keys, HTTP Range resume, disk-backed edge deduplication, and a PostgreSQL interrupted-run retry that restores the first raw resource from an S3-compatible store and proves same-run idempotency. A live real-MinIO/STRING run remains required.
 - [x] Publish normalized schema version, manifest, release/parameters, quality report, known limitations, and CLI bounded-sample support.
 - [ ] Document the handoff contract for PP-26/PP-27 without implementing graph schema or graph writes in PP-14.
 
