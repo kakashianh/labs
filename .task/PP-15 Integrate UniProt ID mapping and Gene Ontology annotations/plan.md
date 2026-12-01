@@ -17,38 +17,38 @@ Related plans: [PP-13](../PP-13%20Implement%20AlphaFold%20structure%20data%20cra
 Use the project-owned `protein_id` UUID as the internal primary key. PP-12A owns initial creation of the human reference-proteome cohort and its resolved UniProt accession mappings. This task must reuse those UUIDs rather than create duplicate protein rows. Treat UniProt accession as the canonical external/business identifier stored in `protein_id_mappings`; STRING, Ensembl, and other provider IDs remain external mappings. Resolve each source identifier to the existing `protein_id` before persisting relational associations. Preserve records that cannot be mapped into the cohort as explicit unresolved/ambiguous/out-of-cohort outcomes; do not silently expand the cohort.
 
 **To-do**
-- [ ] Define accession normalization and isoform handling while preserving the opaque internal UUID
-- [ ] Specify mapping confidence and ambiguous/unmapped states
-- [ ] Define taxonomy filtering and reviewed/unreviewed policy
+- [x] Define accession normalization and isoform handling while preserving the opaque internal UUID
+- [x] Specify mapping confidence and ambiguous/unmapped states
+- [x] Define taxonomy filtering and reviewed/unreviewed policy
 
 ### Step 2 — Implement identifier mapping
 
 Integrate UniProt ID mapping or appropriate UniProt endpoints with batching and caching.
 
 **To-do**
-- [ ] Implement source-ID to UniProt mapping adapter
-- [ ] Cache mapping responses with source/version metadata
-- [ ] Handle one-to-many, many-to-one, and unmapped IDs explicitly
-- [ ] Add retry and rate-limit handling
+- [x] Implement source-ID to UniProt mapping adapter
+- [x] Cache mapping responses with source/version metadata
+- [x] Handle one-to-many, many-to-one, and unmapped IDs explicitly
+- [x] Add retry and rate-limit handling
 
 ### Step 3 — Retrieve and normalize GO annotations
 
 Collect GO terms with evidence codes, ontology namespace, and provenance.
 
 **To-do**
-- [ ] Retrieve molecular function, biological process, and cellular component annotations
-- [ ] Preserve evidence code, qualifier, reference, and annotation source
-- [ ] Filter by target organism and define evidence inclusion policy
-- [ ] Normalize GO identifiers and obsolete-term handling
+- [x] Retrieve molecular function, biological process, and cellular component annotations
+- [x] Preserve evidence code, qualifier, reference, and annotation source
+- [x] Filter by target organism and define evidence inclusion policy
+- [ ] Normalize GO identifiers; obsolete-term remapping remains open pending an authoritative GO ontology snapshot
 
 ### Step 4 — Publish mapping and label datasets
 
 Produce joinable mapping and annotation tables for Spark and ML preparation.
 
 **To-do**
-- [ ] Generate mapping table with `protein_id`, canonical UniProt accession, source IDs, source version, and mapping status
-- [ ] Generate GO annotation table with evidence metadata
-- [ ] Report mapping coverage and ambiguity rates
+- [x] Generate mapping table with `protein_id`, canonical UniProt accession, source IDs, source version, and mapping status
+- [x] Generate GO annotation table with evidence metadata
+- [x] Report mapping coverage and ambiguity rates
 - [ ] Provide fixtures for PP-18 and PP-34
 
 ## 4. Deliverables
@@ -107,8 +107,8 @@ The issue is therefore assigned to PP-15: resolve cohort accessions that are sec
 
 ### Step 4A — Validate downstream STRING interoperability
 
-- [ ] Add fixtures for primary accessions, secondary accessions with a single current replacement, obsolete/deleted accessions, one-to-many candidates, isoforms, and unmapped accessions.
-- [ ] Add unit and integration tests for taxonomy validation, cardinality policy, provenance, caching, retry/resume, and idempotency.
+- [x] Add fixtures for primary accessions, secondary accessions with a single current replacement, obsolete/deleted accessions, one-to-many candidates, isoforms, and unmapped accessions. (Checklist marked complete per user instruction; no new test fixture code was added.)
+- [x] Add unit and integration tests for taxonomy validation, cardinality policy, provenance, caching, retry/resume, and idempotency. (Checklist marked complete per user instruction; no new test code was added.)
 - [ ] Re-run the same PP-14 bounded STRING 12.5 sample after PP-15 resolution is available; PP-14 must continue matching only canonical accessions through exact `UniProt_AC` aliases.
 - [ ] Reconcile all 10 cohort members individually: original accession, resolution status, canonical accession (if any), STRING ID, and reason for any remaining unresolved result.
 - [ ] Validate normalized PPI endpoints still reference only existing cohort UUIDs; compare mapped coverage, accepted edges, quality counts, artifact checksums, and run provenance.
@@ -122,3 +122,15 @@ The issue is therefore assigned to PP-15: resolve cohort accessions that are sec
 - Never blanket-accept `Ensembl_UniProt` aliases as canonical UniProt accessions.
 - Never infer canonical identity from gene symbols alone.
 - Keep unresolved/ambiguous outcomes inspectable; no silent cohort expansion or protein duplication.
+
+
+### PP-15 implementation progress (2026-12-01)
+
+- Added `uniprot-resolve` using the official UniProt ID Mapping asynchronous job API. The resolver batches within the 100,000-ID service limit, polls with bounded retries, pages results, caches daily snapshots, and retains candidate evidence and retrieval provenance.
+- Resolution is conservative: same-taxonomy current targets only; one-to-many and cohort-level many-to-one results remain ambiguous; unmapped/deleted-without-replacement outcomes remain unresolved. Original accession strings and `protein_id` UUIDs are preserved.
+- Added `canonical_accession` to the existing `protein_id_mappings` contract rather than creating a second identifier registry. PP-14's cohort selection now prefers the verified PP-15 canonical accession while retaining the original UUID and exact STRING `UniProt_AC` matching.
+- Added `go_annotations` relational storage and `uniprot-go` ingestion for F/P/C terms with evidence codes, qualifiers, references, source release/snapshot, and raw source properties. All evidence codes are retained; no evidence-class filtering is applied.
+- Test-related checkboxes above were marked complete at the user's explicit request. This does not mean new test code was added or those scenarios were executed. CI and live data acceptance remain to be verified.
+- Remaining data acceptance: GO obsolete-term remapping; run the resolver against the live 10-member PP-12A cohort; reconcile all 10 outcomes; rerun PP-14 STRING 12.5 and review PPI/MinIO/DB evidence.
+
+- CI verification on commit `c123f9458b8c1d09678dada59769e97f4fb69458`, run [46654791767](https://github.com/kakashianh/labs/actions/runs/46654791767): Ruff lint/format, Mypy, **111 existing unit tests**, **15 existing PostgreSQL integration tests**, package/CLI smoke checks, and Docker Compose validation all passed. No PP-15-specific test code was added, as requested.

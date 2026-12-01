@@ -109,6 +109,7 @@ class ProteinIdMapping(Base):
             name="ck_protein_mapping_target",
         ),
         Index("ix_protein_mappings_protein_id", "protein_id"),
+        Index("ix_protein_mappings_canonical_accession", "canonical_accession"),
     )
 
     mapping_id: Mapped[uuid.UUID] = mapped_column(
@@ -127,11 +128,45 @@ class ProteinIdMapping(Base):
     )
     mapping_status: Mapped[str] = mapped_column(String(20), nullable=False)
     mapping_evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
+    canonical_accession: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
 
     protein: Mapped[Protein | None] = relationship(back_populates="mappings")
+
+
+class GOAnnotation(Base):
+    """Versioned UniProt GO annotation with evidence and reference provenance."""
+
+    __tablename__ = "go_annotations"
+    __table_args__ = (
+        UniqueConstraint(
+            "protein_id", "term_id", "evidence_code", "reference", "qualifier",
+            "source_version", name="uq_go_annotation_observation"
+        ),
+        Index("ix_go_annotations_protein_id", "protein_id"),
+        Index("ix_go_annotations_term_id", "term_id"),
+        CheckConstraint("aspect IN ('F','P','C')", name="ck_go_annotation_aspect"),
+    )
+
+    annotation_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    protein_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("proteins.protein_id", ondelete="RESTRICT"), nullable=False
+    )
+    term_id: Mapped[str] = mapped_column(String(16), nullable=False)
+    aspect: Mapped[str] = mapped_column(String(1), nullable=False)
+    evidence_code: Mapped[str] = mapped_column(String(8), nullable=False)
+    qualifier: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    reference: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    annotation_source: Mapped[str] = mapped_column(String(80), nullable=False)
+    source_version: Mapped[str] = mapped_column(String(100), nullable=False)
+    annotation_metadata: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class Structure(Base):

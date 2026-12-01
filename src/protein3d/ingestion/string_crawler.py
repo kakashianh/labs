@@ -13,7 +13,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, TextIO, cast
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, case, select
 from sqlalchemy.orm import Session
 
 from protein3d.config import Settings
@@ -65,8 +65,41 @@ class StringCrawlSummary:
 
 
 def _cohort_snapshot(session: Session, taxon_id: int, sample_limit: int | None) -> dict[str, str]:
+    """Use PP-15 canonical accessions while preserving each original cohort UUID."""
+    resolved = (
+        select(ProteinIdMapping.canonical_accession)
+        .where(
+            ProteinIdMapping.protein_id == Protein.protein_id,
+            ProteinIdMapping.source == "uniprot_secondary",
+            ProteinIdMapping.mapping_status.in_(("resolved", "merged")),
+            ProteinIdMapping.canonical_accession.is_not(None),
+        )
+        .order_by(ProteinIdMapping.created_at.desc())
+        .limit(1)
+        .correlate(Protein)
+        .scalar_subquery()
+    )
+    resolution_status = (
+        select(ProteinIdMapping.mapping_status)
+        .where(
+            ProteinIdMapping.protein_id == Protein.protein_id,
+            ProteinIdMapping.source == "uniprot_secondary",
+        )
+        .order_by(ProteinIdMapping.created_at.desc())
+        .limit(1)
+        .correlate(Protein)
+        .scalar_subquery()
+    )
+    canonical = case(
+        (
+            resolution_status.in_(("resolved", "merged")),
+            resolved,
+        ),
+        (resolution_status.is_not(None), None),
+        else_=Protein.canonical_accession,
+    )
     rows = session.execute(
-        select(Protein.canonical_accession, Protein.protein_id)
+        select(canonical, Protein.protein_id)
         .join(
             ProteinIdMapping,
             and_(
@@ -76,19 +109,16 @@ def _cohort_snapshot(session: Session, taxon_id: int, sample_limit: int | None) 
                 ProteinIdMapping.source_id == Protein.canonical_accession,
             ),
         )
-        .where(
-            Protein.organism_id == str(taxon_id),
-            Protein.canonical_accession.is_not(None),
-        )
+        .where(Protein.organism_id == str(taxon_id), canonical.is_not(None))
         .distinct()
-        .order_by(Protein.canonical_accession)
+        .order_by(canonical)
     ).all()
     cohort: dict[str, str] = {}
     for accession, protein_id in rows:
         if accession is None:
             continue
         if accession in cohort and cohort[accession] != str(protein_id):
-            raise RuntimeError(f"Conflicting PP-12A cohort identities for {accession}")
+            raise RuntimeError(f"Conflicting PP-12A/PP-15 cohort identities for {accession}")
         cohort[accession] = str(protein_id)
     if sample_limit is not None:
         if sample_limit < 1:
@@ -96,8 +126,8 @@ def _cohort_snapshot(session: Session, taxon_id: int, sample_limit: int | None) 
         cohort = dict(list(sorted(cohort.items()))[:sample_limit])
     if not cohort:
         raise RuntimeError(
-            "No eligible PP-12A proteins found. Run uniprot-bootstrap and verify "
-            f"resolved UniProt mappings for taxonomy_id={taxon_id}."
+            "No eligible PP-12A proteins found. Run uniprot-bootstrap and uniprot-resolve, "
+            f"then verify resolved UniProt mappings for taxonomy_id={taxon_id}."
         )
     return cohort
 
