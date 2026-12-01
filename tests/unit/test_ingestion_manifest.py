@@ -17,7 +17,7 @@ from protein3d.ingestion.manifest import (
 
 
 @pytest.mark.unit
-def test_manifest_record_serializes_versioned_envelope(tmp_path) -> None:
+def test_manifest_record_serializes_versioned_envelope(tmp_path: Path) -> None:
     record = IngestionManifestRecord(
         source="string",
         source_version="12.5",
