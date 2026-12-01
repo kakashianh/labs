@@ -16,7 +16,6 @@ from urllib.request import Request, urlopen
 STRING_RELEASE = "12.5"
 STRING_TAXON_ID = 9606
 STRING_BASE_URL = "https://stringdb-static.org/download"
-STRING_CALLER_IDENTITY = "Protein3D-PPI (research ingestion; contact via project repository)"
 EVIDENCE_COLUMNS = (
     "neighborhood",
     "fusion",
@@ -145,9 +144,9 @@ def download_file(
                         except (TypeError, ValueError, OverflowError):
                             retry_after = 0.0
                 time.sleep(max(retry_after, backoff_seconds * (2**attempt)))
-    temporary.unlink(missing_ok=True)
     raise StringSourceError(
-        f"Could not download STRING source after {max_retries + 1} attempt(s): {last_error}"
+        f"Could not download STRING source after {max_retries + 1} attempt(s); "
+        f"partial file retained at {temporary}: {last_error}"
     )
 
 def _iter_tsv(path: Path) -> Iterator[list[str]]:
