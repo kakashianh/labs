@@ -26,8 +26,7 @@ def test_raw_key_is_partitioned_and_content_addressed() -> None:
         extension=".tsv",
     )
     assert key == (
-        "raw/STRING_PPI/version=12.5/date=2026-12-01/"
-        f"human-interactions-{checksum[:16]}.tsv"
+        f"raw/STRING_PPI/version=12.5/date=2026-12-01/human-interactions-{checksum[:16]}.tsv"
     )
 
 
@@ -41,9 +40,7 @@ def test_raw_key_is_partitioned_and_content_addressed() -> None:
         ({"extension": "tar.gz"}, "extension"),
     ],
 )
-def test_raw_key_rejects_unsafe_components(
-    kwargs: dict[str, Any], message: str
-) -> None:
+def test_raw_key_rejects_unsafe_components(kwargs: dict[str, Any], message: str) -> None:
     values: dict[str, Any] = {
         "source": "string",
         "source_version": "12.5",
@@ -66,11 +63,14 @@ def test_atomic_write_streams_hash_and_replaces_destination(tmp_path: Path) -> N
     assert destination.read_bytes() == b"new snapshot"
     assert result.size_bytes == len(b"new snapshot")
     assert result.checksum == hashlib.sha256(b"new snapshot").hexdigest()
-    assert verify_file_integrity(
-        destination,
-        expected_size=result.size_bytes,
-        expected_checksum=result.checksum,
-    ) == result
+    assert (
+        verify_file_integrity(
+            destination,
+            expected_size=result.size_bytes,
+            expected_checksum=result.checksum,
+        )
+        == result
+    )
     assert list(destination.parent.glob("*.part")) == []
 
 
