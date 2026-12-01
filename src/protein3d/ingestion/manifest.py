@@ -13,6 +13,7 @@ from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import IO, Any, Mapping
+from urllib.parse import urlsplit
 
 
 class ManifestStatus(StrEnum):
@@ -68,8 +69,14 @@ class IngestionManifestRecord:
                 int(self.checksum, 16)
             except ValueError as exc:
                 raise ValueError("SHA-256 checksum must be hexadecimal") from exc
-        if self.object_uri is not None and not self.object_uri.startswith("s3://"):
-            raise ValueError("object_uri must use the configured s3:// URI contract")
+        if self.object_uri is not None:
+            parsed_uri = urlsplit(self.object_uri)
+            if parsed_uri.scheme != "s3" or not parsed_uri.netloc:
+                raise ValueError("object_uri must use the configured s3:// URI contract")
+            if self.object_key is not None and not parsed_uri.path.lstrip("/").endswith(
+                self.object_key
+            ):
+                raise ValueError("object_uri must reference the exact manifest object_key")
         if self.status in {ManifestStatus.REJECTED, ManifestStatus.QUARANTINED} and not (
             self.reason_codes
         ):
