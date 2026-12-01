@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import gzip
+import sqlite3
 from pathlib import Path
 from unittest.mock import patch
 from urllib.request import Request
 
 import pytest
 
+from protein3d.ingestion.string_crawler import _register_edge_observation
 from protein3d.ingestion.string_client import (
     build_crosswalk,
     build_download_url,
@@ -167,3 +169,26 @@ def test_download_resumes_from_existing_partial_file(tmp_path: Path) -> None:
     assert captured["range"] == "bytes=4-"
     assert result.attempts == 1
     assert destination.read_bytes() == b"partial"
+
+
+
+def test_disk_backed_edge_index_deduplicates_and_detects_conflicts() -> None:
+    connection = sqlite3.connect(":memory:")
+    connection.execute(
+        "CREATE TABLE seen_edges (edge_key TEXT PRIMARY KEY, "
+        "combined_score INTEGER NOT NULL, evidence_json TEXT NOT NULL)"
+    )
+    assert _register_edge_observation(connection, "edge-1", 850, '{"experimental":5}') == (
+        True,
+        False,
+    )
+    assert _register_edge_observation(connection, "edge-1", 850, '{"experimental":5}') == (
+        False,
+        False,
+    )
+    assert _register_edge_observation(connection, "edge-1", 900, '{"experimental":7}') == (
+        False,
+        True,
+    )
+    assert connection.execute("SELECT COUNT(*) FROM seen_edges").fetchone() == (1,)
+    connection.close()
