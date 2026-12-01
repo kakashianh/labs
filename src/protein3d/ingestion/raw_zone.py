@@ -7,9 +7,9 @@ import os
 import re
 import tempfile
 from dataclasses import dataclass
+from collections.abc import Iterable
 from datetime import date
 from pathlib import Path, PurePosixPath
-from typing import Iterable
 
 
 @dataclass(frozen=True, slots=True)
