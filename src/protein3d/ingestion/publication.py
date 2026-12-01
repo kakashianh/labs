@@ -209,6 +209,8 @@ def publish_validated_batch(
     storage = S3ArtifactStorage(bucket=bucket, prefix="artifacts")
     dataset_uri = storage.uri_for(dataset_key)
     quality_uri = storage.uri_for(quality_key)
+    physical_dataset_key = f"artifacts/{dataset_key}"
+    physical_quality_key = f"artifacts/{quality_key}"
 
     with tempfile.TemporaryDirectory(prefix="protein3d-publish-") as directory:
         root = Path(directory)
@@ -217,20 +219,20 @@ def publish_validated_batch(
         dataset_integrity = atomic_write_chunks(dataset_path, [dataset_bytes])
         quality_integrity = atomic_write_chunks(quality_path, [quality_bytes])
         object_store.put_file(
-            dataset_key,
+            physical_dataset_key,
             dataset_path,
             "application/x-ndjson",
             dataset_integrity.checksum,
         )
         object_store.put_file(
-            quality_key,
+            physical_quality_key,
             quality_path,
             "application/json",
             quality_integrity.checksum,
         )
         for key, expected_size in (
-            (dataset_key, dataset_integrity.size_bytes),
-            (quality_key, quality_integrity.size_bytes),
+            (physical_dataset_key, dataset_integrity.size_bytes),
+            (physical_quality_key, quality_integrity.size_bytes),
         ):
             actual_size = object_store.head_object(key)
             if actual_size != expected_size:
