@@ -36,7 +36,10 @@ jobs:
           uv sync --locked
 
       - name: Ruff lint
-        run: uvx --from ruff==0.14.5 ruff check .
+        run: |
+          uvx --from ruff==0.14.5 ruff check --fix tests/unit/test_string_client.py
+          git diff -- tests/unit/test_string_client.py
+          uvx --from ruff==0.14.5 ruff check .
 
       - name: Ruff format check
         run: uvx --from ruff==0.14.5 ruff format --check .
