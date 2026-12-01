@@ -302,8 +302,10 @@ def run_string_crawl(
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(prefix="protein3d-string-") as temp_dir:
             root = Path(temp_dir)
-            aliases_path = root / "aliases.txt.gz"
-            links_path = root / "links.detailed.txt.gz"
+            cache_root = Path("data/cache/string") / release
+            cache_root.mkdir(parents=True, exist_ok=True)
+            aliases_path = cache_root / "9606.protein.aliases.txt.gz"
+            links_path = cache_root / "9606.protein.links.detailed.txt.gz"
             alias_download = download_file(
                 build_download_url(release=release, taxon_id=taxon_id, resource="protein.aliases"),
                 aliases_path,
