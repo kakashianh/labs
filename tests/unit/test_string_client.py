@@ -43,9 +43,9 @@ def test_alias_parser_supports_taxon_prefixed_and_species_specific_rows(tmp_path
     path = _gzip_file(
         tmp_path,
         "aliases.gz",
-        "#string_protein_id\\talias\\tsource\\n"
-        "9606.ENSP0001\\tP12345\\tUniProt_AC\\n"
-        "9606.ENSP0002\\tGENE1\\tEnsembl_HGNC\\n",
+        "#string_protein_id\talias\tsource\n"
+        "9606.ENSP0001\tP12345\tUniProt_AC\n"
+        "9606.ENSP0002\tGENE1\tEnsembl_HGNC\n",
     )
     assert list(iter_uniprot_aliases(path)) == [("9606.ENSP0001", "P12345", "UniProt_AC")]
 
@@ -54,9 +54,9 @@ def test_alias_parser_supports_four_column_global_format(tmp_path: Path) -> None
     path = _gzip_file(
         tmp_path,
         "aliases.gz",
-        "#species_ncbi_taxon_id\\tprotein_id\\talias\\tsource\\n"
-        "9606\\tENSP0001\\tP12345\\tUniProt_AC\\n"
-        "10090\\tENSMUSP1\\tQ99999\\tUniProt_AC\\n",
+        "#species_ncbi_taxon_id\tprotein_id\talias\tsource\n"
+        "9606\tENSP0001\tP12345\tUniProt_AC\n"
+        "10090\tENSMUSP1\tQ99999\tUniProt_AC\n",
     )
     assert list(iter_uniprot_aliases(path)) == [("9606.ENSP0001", "P12345", "UniProt_AC")]
 
@@ -96,8 +96,8 @@ def test_detailed_links_preserve_all_native_score_channels(tmp_path: Path) -> No
     path = _gzip_file(
         tmp_path,
         "links.gz",
-        "#protein1\\tprotein2\\tneighborhood\\tfusion\\tcooccurence\\tcoexpression\\texperimental\\tdatabase\\ttextmining\\tcombined_score\\n"
-        "9606.ENSP1\\t9606.ENSP2\\t1\\t2\\t3\\t4\\t5\\t6\\t7\\t850\\n",
+        "#protein1\tprotein2\tneighborhood\tfusion\tcooccurence\tcoexpression\texperimental\tdatabase\ttextmining\tcombined_score\n"
+        "9606.ENSP1\t9606.ENSP2\t1\t2\t3\t4\t5\t6\t7\t850\n",
     )
     edge = next(iter_detailed_interactions(path))
     assert edge.combined_score == 850
@@ -116,7 +116,7 @@ def test_detailed_links_reject_scores_outside_native_range(tmp_path: Path) -> No
     path = _gzip_file(
         tmp_path,
         "links.gz",
-        "9606.ENSP1\\t9606.ENSP2\\t1\\t2\\t3\\t4\\t5\\t6\\t7\\t1001\\n",
+        "9606.ENSP1\t9606.ENSP2\t1\t2\t3\t4\t5\t6\t7\t1001\n",
     )
     with pytest.raises(RuntimeError, match="native 0..1000"):
         next(iter_detailed_interactions(path))
