@@ -117,3 +117,43 @@ def test_undirected_key_is_order_independent() -> None:
     assert canonical_edge_key("12.5", 9606, "9606.B", "9606.A") == canonical_edge_key(
         "12.5", 9606, "9606.A", "9606.B"
     )
+
+
+def test_download_resumes_from_existing_partial_file(tmp_path, monkeypatch) -> None:
+    from unittest.mock import patch
+
+    from protein3d.ingestion.string_client import download_file
+
+    destination = tmp_path / "source.txt.gz"
+    partial = destination.with_suffix(destination.suffix + ".part")
+    partial.write_bytes(b"part")
+
+    class _Response:
+        status = 206
+        headers = {"Content-Range": "bytes 4-6/7"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self, _size=-1):
+            if not hasattr(self, "_read"):
+                self._read = True
+                return b"ial"
+            return b""
+
+    captured = {}
+
+    def fake_urlopen(request, timeout):
+        captured["range"] = request.get_header("Range")
+        captured["timeout"] = timeout
+        return _Response()
+
+    with patch("protein3d.ingestion.string_client.urlopen", side_effect=fake_urlopen):
+        result = download_file("https://example.invalid/source", destination, max_retries=0)
+
+    assert captured["range"] == "bytes=4-"
+    assert result.attempts == 1
+    assert destination.read_bytes() == b"partial"
