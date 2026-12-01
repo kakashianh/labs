@@ -67,8 +67,10 @@ def test_manifest_rejected_and_quarantined_records_require_reason_codes() -> Non
         ({"retrieved_at": "not-a-date"}, "ISO-8601"),
     ],
 )
-def test_manifest_rejects_invalid_integrity_metadata(kwargs, message: str) -> None:
-    values = {
+def test_manifest_rejects_invalid_integrity_metadata(
+    kwargs: dict[str, Any], message: str
+) -> None:
+    values: dict[str, Any] = {
         "source": "string",
         "source_version": "12.5",
         "status": ManifestStatus.RAW,
