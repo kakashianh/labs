@@ -196,7 +196,7 @@ def validate_go_annotation(record: Mapping[str, Any]) -> ValidationResult:
     )
     result = validator.validate(record)
     go_id = record.get("go_id")
-    if isinstance(go_id, str) and re.fullmatch(r"GO:\\d{7}", go_id) is None:
+    if isinstance(go_id, str) and re.fullmatch(r"GO:\d{7}", go_id) is None:
         result = _append_issue(
             result, "INVALID_GO_ID", "go_id", "GO identifier must match GO: followed by 7 digits"
         )
