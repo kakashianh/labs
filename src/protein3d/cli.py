@@ -20,9 +20,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     string_crawl = commands.add_parser(
         "string-crawl",
-        help=(
-            "ingest a pinned STRING human PPI release and publish the PP-12A induced subgraph"
-        ),
+        help=("ingest a pinned STRING human PPI release and publish the PP-12A induced subgraph"),
     )
     string_crawl.add_argument(
         "--release", default="12.5", help="explicit STRING release (default: 12.5)"
