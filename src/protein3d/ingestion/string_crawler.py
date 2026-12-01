@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, TextIO, cast
 
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
@@ -299,6 +299,7 @@ def run_string_crawl(
     timeout = timeout_seconds or settings.external_request_timeout_seconds
     retries = settings.external_max_retries if max_retries is None else max_retries
 
+    manifest_stream: TextIO | None = None
     try:
         store.ensure_bucket()
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
@@ -379,7 +380,7 @@ def run_string_crawl(
                 string_id: str(row["uniprot_accession"])
                 for row in crosswalk_rows
                 if row["mapping_status"] == "mapped"
-                for string_id in row["string_ids"]
+                for string_id in cast(list[str], row["string_ids"])
             }
             crosswalk_path = root / "crosswalk.jsonl"
             with crosswalk_path.open("w", encoding="utf-8") as output:
@@ -388,18 +389,18 @@ def run_string_crawl(
 
             validated_path = root / "validated-interactions.jsonl"
             rejected_path = root / "rejected-interactions.jsonl"
-            counts: Counter[str] = Counter()
+            edge_counts: Counter[str] = Counter()
             seen_edges: dict[str, tuple[int, dict[str, int]]] = {}
             with validated_path.open("w", encoding="utf-8") as accepted, rejected_path.open(
                 "w", encoding="utf-8"
             ) as rejected:
                 for interaction in iter_detailed_interactions(links_path):
-                    counts["source_rows"] += 1
+                    edge_counts["source_rows"] += 1
                     left = string_to_protein.get(interaction.string_id_a)
                     right = string_to_protein.get(interaction.string_id_b)
                     if left is None or right is None:
                         if left is not None or right is not None:
-                            counts["out_of_cohort"] += 1
+                            edge_counts["out_of_cohort"] += 1
                             _jsonl_write(rejected, {
                                 "reason_code": "OUT_OF_COHORT_ENDPOINT",
                                 "string_id_a": interaction.string_id_a,
@@ -409,7 +410,7 @@ def run_string_crawl(
                             })
                         continue
                     if left == right:
-                        counts["self_loops"] += 1
+                        edge_counts["self_loops"] += 1
                         _jsonl_write(rejected, {
                             "reason_code": "SELF_INTERACTION",
                             "string_id_a": interaction.string_id_a,
@@ -423,11 +424,11 @@ def run_string_crawl(
                     )
                     previous = seen_edges.get(edge_key)
                     if previous is not None:
-                        counts["duplicate_observations"] += 1
+                        edge_counts["duplicate_observations"] += 1
                         if previous != (
                             interaction.combined_score, dict(interaction.evidence_scores)
                         ):
-                            counts["conflicting_duplicate_observations"] += 1
+                            edge_counts["conflicting_duplicate_observations"] += 1
                             _jsonl_write(rejected, {
                                 "reason_code": "CONFLICTING_DUPLICATE_OBSERVATION",
                                 "edge_key": edge_key,
@@ -438,11 +439,11 @@ def run_string_crawl(
                     seen_edges[edge_key] = (
                         interaction.combined_score, dict(interaction.evidence_scores)
                     )
-                    counts["unique_mapped_interactions"] += 1
+                    edge_counts["unique_mapped_interactions"] += 1
                     if interaction.combined_score < confidence_threshold:
-                        counts["below_threshold"] += 1
+                        edge_counts["below_threshold"] += 1
                         continue
-                    counts["accepted_interactions"] += 1
+                    edge_counts["accepted_interactions"] += 1
                     first, second = sorted(
                         (
                             (interaction.string_id_a, left),
@@ -477,7 +478,7 @@ def run_string_crawl(
                 "cohort_size": len(cohort),
                 "mapping": mapping_counts,
                 "mapping_coverage": mapping_counts["mapped"] / len(cohort),
-                "counts": dict(counts),
+                "edge_counts": dict(edge_counts),
                 "confidence_bands": {
                     "0_399": sum(1 for score, _ in seen_edges.values() if score < 400),
                     "400_699": sum(1 for score, _ in seen_edges.values() if 400 <= score < 700),
@@ -554,7 +555,7 @@ def run_string_crawl(
                     release=release,
                     retrieved_at=retrieved_at,
                     parameters=parameters,
-                    metadata={"artifact_name": name, "record_counts": dict(counts)},
+                    metadata={"artifact_name": name, "record_counts": dict(edge_counts)},
                 )
             manifest_stream.close()
 
@@ -583,8 +584,8 @@ def run_string_crawl(
             **run.provenance,
             "retrieved_at": retrieved_at,
             "cohort_snapshot_sha256": cohort_digest,
-            "counts": {
-                **dict(counts),
+            "edge_counts": {
+                **dict(edge_counts),
                 "mapped_proteins": mapping_counts["mapped"],
                 "unresolved_proteins": mapping_counts["unresolved"],
                 "ambiguous_proteins": mapping_counts["ambiguous"],
@@ -610,19 +611,18 @@ def run_string_crawl(
             mapped_proteins=mapping_counts["mapped"],
             unresolved_proteins=mapping_counts["unresolved"],
             ambiguous_proteins=mapping_counts["ambiguous"],
-            source_rows=counts["source_rows"],
-            unique_mapped_interactions=counts["unique_mapped_interactions"],
-            accepted_interactions=counts["accepted_interactions"],
-            below_threshold=counts["below_threshold"],
-            out_of_cohort=counts["out_of_cohort"],
-            self_loops=counts["self_loops"],
-            duplicate_observations=counts["duplicate_observations"],
+            source_rows=edge_counts["source_rows"],
+            unique_mapped_interactions=edge_counts["unique_mapped_interactions"],
+            accepted_interactions=edge_counts["accepted_interactions"],
+            below_threshold=edge_counts["below_threshold"],
+            out_of_cohort=edge_counts["out_of_cohort"],
+            self_loops=edge_counts["self_loops"],
+            duplicate_observations=edge_counts["duplicate_observations"],
             manifest_uri=manifest_uri,
             validated_dataset_uri=output_uris.get("validated-interactions"),
             quality_report_uri=output_uris["quality-report"],
         )
     except Exception as exc:
-        manifest_stream = locals().get("manifest_stream")
         if manifest_stream is not None and not manifest_stream.closed:
             manifest_stream.close()
         session.rollback()
