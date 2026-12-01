@@ -114,12 +114,12 @@ def _canonical_jsonl(records: Sequence[Mapping[str, Any]]) -> bytes:
         )
         for record in records
     ]
-    return (("\n".join(lines) + "\n") if lines else "").encode("utf-8")
+    return ("\\n".join(lines) + "\\n" if lines else "").encode("utf-8")
 
 
 def _safe_segment(value: str) -> str:
     raw = value.strip()
-    if not raw or raw in {".", ".."} or "/" in raw or "\\\\" in raw:
+    if not raw or raw in {".", ".."} or "/" in raw or "\\" in raw:
         raise ValueError("Source and version must be safe non-empty path segments")
     segment = re.sub(r"[^A-Za-z0-9_.-]+", "_", raw)
     if not segment or segment in {".", ".."}:
