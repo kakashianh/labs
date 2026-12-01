@@ -2,6 +2,7 @@
 
 import hashlib
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import urlopen
@@ -9,7 +10,15 @@ from urllib.request import urlopen
 import pytest
 from testcontainers.core.container import DockerContainer  # type: ignore[import-untyped]
 
+from protein3d.ingestion.manifest import (
+    IngestionManifestRecord,
+    JsonlManifestWriter,
+    ManifestStatus,
+    parse_jsonl_manifest,
+)
 from protein3d.ingestion.minio_storage import MinioObjectStore
+from protein3d.ingestion.raw_zone import build_raw_object_key
+from protein3d.metadata.storage import S3ArtifactStorage
 
 
 @pytest.mark.integration
@@ -61,3 +70,41 @@ def test_minio_bucket_upload_head_and_streaming_readback(tmp_path: Path) -> None
         assert readback_size == len(payload)
         assert readback_checksum == checksum
         assert readback.read_bytes() == payload
+
+        raw_key = build_raw_object_key(
+            source="string",
+            source_version="12.5",
+            retrieved_on=datetime.now(UTC).date(),
+            logical_name="human-interactions",
+            checksum=checksum,
+            extension="tsv",
+        )
+        raw_uri = S3ArtifactStorage("protein3d-test").uri_for(raw_key)
+        store.put_file(
+            f"artifacts/{raw_key}",
+            source,
+            "text/tab-separated-values",
+            checksum,
+        )
+        assert store.head_object(f"artifacts/{raw_key}") == len(payload)
+
+        manifest_path = tmp_path / "manifests" / "string.jsonl"
+        manifest_record = IngestionManifestRecord(
+            source="string",
+            source_version="12.5",
+            status=ManifestStatus.RAW,
+            retrieved_at=datetime.now(UTC).isoformat(),
+            object_key=raw_key,
+            object_uri=raw_uri,
+            checksum=checksum,
+            checksum_algorithm="sha256",
+            size_bytes=len(payload),
+            content_type="text/tab-separated-values",
+            source_parameters={"taxon_id": 9606},
+        )
+        with JsonlManifestWriter(manifest_path) as writer:
+            writer.write(manifest_record)
+        manifest_rows = parse_jsonl_manifest(manifest_path)
+        assert len(manifest_rows) == 1
+        assert manifest_rows[0]["object_key"] == raw_key
+        assert manifest_rows[0]["object_uri"] == raw_uri
