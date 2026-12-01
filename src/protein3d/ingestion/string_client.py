@@ -13,7 +13,6 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-
 STRING_RELEASE = "12.5"
 STRING_TAXON_ID = 9606
 STRING_BASE_URL = "https://stringdb-static.org/download"
