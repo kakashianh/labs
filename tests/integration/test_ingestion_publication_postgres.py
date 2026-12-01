@@ -112,5 +112,10 @@ def test_ingestion_run_and_validated_publication_are_idempotent() -> None:
                 assert stored_run is not None and stored_run.status == "completed"
                 assert stored_job is not None and stored_job.status == "succeeded"
                 assert len(object_store.objects) == 2
+                assert all(
+                    key.startswith("artifacts/validated/string/version=12.5/")
+                    for key in object_store.objects
+                )
+                assert all(uri.startswith("s3://protein3d-test/artifacts/") for uri in first_uris)
         finally:
             engine.dispose()
