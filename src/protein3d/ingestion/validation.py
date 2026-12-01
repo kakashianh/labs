@@ -187,9 +187,7 @@ class RecordValidator:
                     )
                 )
 
-        rejected = any(
-            issue.disposition == ValidationDisposition.REJECT for issue in issues
-        )
+        rejected = any(issue.disposition == ValidationDisposition.REJECT for issue in issues)
         quarantined = not rejected and any(
             issue.disposition == ValidationDisposition.QUARANTINE for issue in issues
         )
