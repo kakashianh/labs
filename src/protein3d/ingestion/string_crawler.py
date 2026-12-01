@@ -341,9 +341,7 @@ def run_string_crawl(
                 ("9606.protein.links.detailed", "protein.links.detailed", links_path),
             )
             for name, resource, destination in resource_specs:
-                url = build_download_url(
-                    release=release, taxon_id=taxon_id, resource=resource
-                )
+                url = build_download_url(release=release, taxon_id=taxon_id, resource=resource)
                 checkpoint = resource_checkpoints.get(resource, {})
                 result: DownloadResult | None = None
                 if checkpoint.get("status") == "completed":
@@ -360,9 +358,7 @@ def run_string_crawl(
                             )
                     if result is None:
                         checkpoint_key = str(checkpoint["object_key"])
-                        physical_key = (
-                            f"{storage.prefix.strip('/')}/{checkpoint_key}".strip("/")
-                        )
+                        physical_key = f"{storage.prefix.strip('/')}/{checkpoint_key}".strip("/")
                         try:
                             restored_size, restored_checksum = store.get_file(
                                 physical_key, destination
