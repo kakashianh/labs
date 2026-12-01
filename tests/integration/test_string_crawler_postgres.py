@@ -153,7 +153,7 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                         ]
                     )
 
-                settings = Settings(_env_file=None)
+                settings = Settings()
                 manifest_path = tmp_path / "manifests" / "string-run.jsonl"
                 with pytest.raises(StringSourceError, match="simulated interruption"):
                     string_crawler.run_string_crawl(
