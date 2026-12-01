@@ -70,9 +70,7 @@ def test_manifest_rejected_and_quarantined_records_require_reason_codes() -> Non
         ({"retrieved_at": "not-a-date"}, "ISO-8601"),
     ],
 )
-def test_manifest_rejects_invalid_integrity_metadata(
-    kwargs: dict[str, Any], message: str
-) -> None:
+def test_manifest_rejects_invalid_integrity_metadata(kwargs: dict[str, Any], message: str) -> None:
     values: dict[str, Any] = {
         "source": "string",
         "source_version": "12.5",
@@ -114,6 +112,7 @@ def test_write_jsonl_record_requires_open_stream() -> None:
     stream = StringIO()
     write_jsonl_record(stream, {"z": 1, "a": 2})
     assert stream.getvalue() == '{"a":2,"z":1}\n'
+
 
 @pytest.mark.unit
 def test_manifest_rejects_uri_that_points_to_a_different_object() -> None:
