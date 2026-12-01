@@ -20,15 +20,27 @@ def build_parser() -> argparse.ArgumentParser:
 
     string_crawl = commands.add_parser(
         "string-crawl",
-        help="ingest a pinned STRING human PPI release and publish the PP-12A induced subgraph",
-    )
-    string_crawl.add_argument("--release", default="12.5", help="explicit STRING release (default: 12.5)")
-    string_crawl.add_argument("--taxon-id", type=int, default=9606, help="NCBI taxonomy ID (PP-14: 9606)")
-    string_crawl.add_argument(
-        "--confidence-threshold", type=int, default=700, help="native STRING score threshold 0..1000"
+        help=(
+            "ingest a pinned STRING human PPI release and publish the PP-12A induced subgraph"
+        ),
     )
     string_crawl.add_argument(
-        "--sample-limit", type=int, default=None, help="limit the PP-12A cohort for a bounded smoke run"
+        "--release", default="12.5", help="explicit STRING release (default: 12.5)"
+    )
+    string_crawl.add_argument(
+        "--taxon-id", type=int, default=9606, help="NCBI taxonomy ID (PP-14: 9606)"
+    )
+    string_crawl.add_argument(
+        "--confidence-threshold",
+        type=int,
+        default=700,
+        help="native STRING score threshold 0..1000",
+    )
+    string_crawl.add_argument(
+        "--sample-limit",
+        type=int,
+        default=None,
+        help="limit the PP-12A cohort for a bounded smoke run",
     )
     string_crawl.add_argument(
         "--manifest", type=Path, default=None, help="JSONL manifest output path"
@@ -271,7 +283,8 @@ def _run_string_crawl(
             f"release={summary.release}, taxon_id={summary.taxon_id}, "
             f"cohort={summary.cohort_size}, mapped={summary.mapped_proteins}, "
             f"unresolved={summary.unresolved_proteins}, ambiguous={summary.ambiguous_proteins}, "
-            f"source_rows={summary.source_rows}, unique_edges={summary.unique_mapped_interactions}, "
+            f"source_rows={summary.source_rows}, "
+            f"unique_edges={summary.unique_mapped_interactions}, "
             f"accepted={summary.accepted_interactions}, below_threshold={summary.below_threshold}, "
             f"out_of_cohort={summary.out_of_cohort}, self_loops={summary.self_loops}, "
             f"duplicates={summary.duplicate_observations}, "
