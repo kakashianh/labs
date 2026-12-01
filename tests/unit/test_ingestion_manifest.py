@@ -82,7 +82,7 @@ def test_manifest_rejects_invalid_integrity_metadata(
 
 
 @pytest.mark.unit
-def test_jsonl_writer_preserves_legacy_mapping_shape(tmp_path) -> None:
+def test_jsonl_writer_preserves_legacy_mapping_shape(tmp_path: Path) -> None:
     path = tmp_path / "legacy.jsonl"
     with JsonlManifestWriter(path) as writer:
         writer.write({"source": "alphafold_db", "status": "downloaded", "protein_id": "uuid"})
