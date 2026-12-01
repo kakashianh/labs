@@ -7,7 +7,7 @@ import json
 import uuid
 from collections import Counter
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -30,7 +30,7 @@ from protein3d.ingestion.string_client import (
     iter_detailed_interactions,
     iter_uniprot_aliases,
 )
-from protein3d.metadata.models import Artifact, DatasetRun, Job, Protein, ProteinIdMapping
+from protein3d.metadata.models import Artifact, Protein, ProteinIdMapping
 from protein3d.metadata.storage import S3ArtifactStorage
 
 
@@ -274,6 +274,7 @@ def run_string_crawl(
         )
     run.status = "running"
     run.finished_at = None
+    job.job_type = JOB_TYPE
     job.status = "running"
     job.finished_at = None
     job.retry_count += 0 if created else 1
