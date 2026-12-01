@@ -77,6 +77,15 @@ def download_file(
     if timeout_seconds <= 0 or max_retries < 0 or max_bytes < 1:
         raise ValueError("Invalid STRING download limits")
     destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.exists():
+        cached_hash = hashlib.sha256()
+        cached_size = 0
+        with destination.open("rb") as cached:
+            while chunk := cached.read(1024 * 1024):
+                cached_hash.update(chunk)
+                cached_size += len(chunk)
+        if cached_size:
+            return DownloadResult(destination, url, cached_size, cached_hash.hexdigest(), 0)
     temporary = destination.with_suffix(destination.suffix + ".part")
     last_error: Exception | None = None
     for attempt in range(max_retries + 1):
