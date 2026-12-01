@@ -46,7 +46,7 @@ def test_ingestion_idempotency_key_changes_with_source_release() -> None:
 
 def test_canonical_jsonl_is_deterministic_and_newline_terminated() -> None:
     payload = _canonical_jsonl([{"b": 2, "a": 1}, {"id": "P12345"}])
-    assert payload == b'{"a":1,"b":2}\\n{"id":"P12345"}\\n'
+    assert payload == b'{"a":1,"b":2}\n{"id":"P12345"}\n'
     assert json.loads(payload.splitlines()[0]) == {"a": 1, "b": 2}
 
 
