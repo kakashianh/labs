@@ -24,6 +24,7 @@ from protein3d.ingestion.raw_zone import build_raw_object_key, verify_file_integ
 from protein3d.ingestion.string_client import (
     STRING_RELEASE,
     STRING_TAXON_ID,
+    DownloadResult,
     build_crosswalk,
     build_download_url,
     canonical_edge_key,
@@ -330,36 +331,71 @@ def run_string_crawl(
             cache_root.mkdir(parents=True, exist_ok=True)
             aliases_path = cache_root / "9606.protein.aliases.txt.gz"
             links_path = cache_root / "9606.protein.links.detailed.txt.gz"
-            alias_download = download_file(
-                build_download_url(release=release, taxon_id=taxon_id, resource="protein.aliases"),
-                aliases_path,
-                timeout_seconds=timeout,
-                max_retries=retries,
-            )
-            links_download = download_file(
-                build_download_url(
-                    release=release, taxon_id=taxon_id, resource="protein.links.detailed"
-                ),
-                links_path,
-                timeout_seconds=timeout,
-                max_retries=retries,
-            )
-
             manifest_path.write_text("", encoding="utf-8")
             manifest_stream = manifest_path.open("a", encoding="utf-8")
             raw_objects: list[dict[str, Any]] = []
-            for name, result in (
-                ("9606.protein.aliases", alias_download),
-                ("9606.protein.links.detailed", links_download),
-            ):
-                object_key = f"runs/{run.dataset_run_id}/" + build_raw_object_key(
-                    source=STRING_SOURCE,
-                    source_version=release,
-                    retrieved_on=retrieved_on,
-                    logical_name=name,
-                    checksum=result.sha256,
-                    extension="txtgz",
+            resource_checkpoints = dict(run.provenance.get("resource_checkpoints", {}))
+            resource_specs = (
+                ("9606.protein.aliases", "protein.aliases", aliases_path),
+                ("9606.protein.links.detailed", "protein.links.detailed", links_path),
+            )
+            for name, resource, destination in resource_specs:
+                url = build_download_url(
+                    release=release, taxon_id=taxon_id, resource=resource
                 )
+                checkpoint = resource_checkpoints.get(resource, {})
+                result: DownloadResult | None = None
+                if checkpoint.get("status") == "completed":
+                    expected_checksum = str(checkpoint["checksum"])
+                    if destination.exists():
+                        local_integrity = verify_file_integrity(destination)
+                        if local_integrity.checksum == expected_checksum:
+                            result = DownloadResult(
+                                destination,
+                                url,
+                                local_integrity.size_bytes,
+                                local_integrity.checksum,
+                                0,
+                            )
+                    if result is None:
+                        checkpoint_key = str(checkpoint["object_key"])
+                        physical_key = (
+                            f"{storage.prefix.strip('/')}/{checkpoint_key}".strip("/")
+                        )
+                        try:
+                            restored_size, restored_checksum = store.get_file(
+                                physical_key, destination
+                            )
+                            if restored_checksum == expected_checksum:
+                                result = DownloadResult(
+                                    destination, url, restored_size, restored_checksum, 0
+                                )
+                        except Exception:
+                            destination.unlink(missing_ok=True)
+                        if result is None:
+                            destination.unlink(missing_ok=True)
+                if result is None:
+                    result = download_file(
+                        url,
+                        destination,
+                        timeout_seconds=timeout,
+                        max_retries=retries,
+                    )
+
+                if (
+                    checkpoint.get("status") == "completed"
+                    and checkpoint.get("checksum") == result.sha256
+                ):
+                    object_key = str(checkpoint["object_key"])
+                else:
+                    object_key = f"runs/{run.dataset_run_id}/" + build_raw_object_key(
+                        source=STRING_SOURCE,
+                        source_version=release,
+                        retrieved_on=retrieved_on,
+                        logical_name=name,
+                        checksum=result.sha256,
+                        extension="txtgz",
+                    )
                 uri, checksum, size = _upload_artifact(
                     session,
                     store=store,
@@ -372,8 +408,25 @@ def run_string_crawl(
                     content_type="application/gzip",
                     artifact_format="gzip",
                 )
+                resource_checkpoint = {
+                    "status": "completed",
+                    "object_key": object_key,
+                    "uri": uri,
+                    "checksum": checksum,
+                    "size_bytes": size,
+                    "download_url": result.url,
+                    "attempts": result.attempts,
+                    "completed_at": datetime.now(UTC).isoformat(),
+                }
+                resource_checkpoints[resource] = resource_checkpoint
+                run.provenance = {
+                    **run.provenance,
+                    "resource_checkpoints": resource_checkpoints,
+                }
+                session.commit()
                 raw_objects.append(
                     {
+                        "resource": resource,
                         "object_key": object_key,
                         "uri": uri,
                         "checksum": checksum,
@@ -393,7 +446,12 @@ def run_string_crawl(
                     release=release,
                     retrieved_at=retrieved_at,
                     parameters=parameters,
-                    metadata={"download_url": result.url, "attempts": result.attempts},
+                    metadata={
+                        "resource": resource,
+                        "download_url": result.url,
+                        "attempts": result.attempts,
+                        "checkpoint_status": "completed",
+                    },
                 )
 
             crosswalk_rows, string_to_protein, mapping_counts = build_crosswalk(
