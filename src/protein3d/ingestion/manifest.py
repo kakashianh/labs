@@ -11,8 +11,9 @@ import os
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from enum import StrEnum
+from collections.abc import Mapping
 from pathlib import Path
-from typing import IO, Any, Mapping
+from typing import IO, Any
 from urllib.parse import urlsplit
 
 
