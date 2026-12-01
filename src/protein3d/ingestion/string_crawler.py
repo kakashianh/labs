@@ -18,8 +18,8 @@ from sqlalchemy.orm import Session
 from protein3d.config import Settings
 from protein3d.ingestion.manifest import ManifestStatus, write_jsonl_record
 from protein3d.ingestion.minio_storage import MinioObjectStore
-from protein3d.ingestion.raw_zone import build_raw_object_key, verify_file_integrity
 from protein3d.ingestion.publication import get_or_create_ingestion_run
+from protein3d.ingestion.raw_zone import build_raw_object_key, verify_file_integrity
 from protein3d.ingestion.string_client import (
     STRING_RELEASE,
     STRING_TAXON_ID,
