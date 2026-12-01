@@ -17,27 +17,27 @@ Related plans: [PP-13](../PP-13%20Implement%20AlphaFold%20structure%20data%20cra
 Standardize source/version/date partitions, immutable raw objects, and manifest metadata.
 
 **To-do**
-- [ ] Define directory/object naming convention per source and release
-- [ ] Define manifest schema with URI, checksum, size, retrieval time, and source parameters
-- [ ] Separate raw, validated, and rejected records
+- [x] Define directory/object naming convention per source and release
+- [x] Define manifest schema with URI, checksum, size, retrieval time, and source parameters
+- [x] Separate raw, validated, and rejected records
 
 ### Step 2 — Build reusable validation framework
 
 Implement schema, required-field, type, range, and referential checks without silently dropping records.
 
 **To-do**
-- [ ] Add validators for structure metadata, PPI rows, ID mappings, and GO annotations
-- [ ] Classify errors as reject, quarantine, or warning
-- [ ] Produce row-level reason codes and aggregate quality reports
+- [x] Add validators for structure metadata, PPI rows, ID mappings, and GO annotations
+- [x] Classify errors as reject, quarantine, or warning
+- [x] Produce row-level reason codes and aggregate quality reports
 
 ### Step 3 — Implement integrity and idempotency
 
 Protect ingestion from duplicate downloads, partial files, and accidental source replacement.
 
 **To-do**
-- [ ] Verify checksums and atomic file writes
-- [ ] Detect duplicate source records using stable keys
-- [ ] Preserve source snapshots and version lineage
+- [x] Verify checksums and atomic file writes
+- [x] Detect duplicate source records using stable keys
+- [x] Preserve source snapshots and version lineage
 - [ ] Make re-ingestion safe and repeatable
 
 ### Step 4 — Test source-to-raw workflow
@@ -45,9 +45,9 @@ Protect ingestion from duplicate downloads, partial files, and accidental source
 Run all crawlers through common validation and publish quality summaries.
 
 **To-do**
-- [ ] Test malformed, missing, duplicate, and unexpected schema fields
-- [ ] Verify rejected records are inspectable and recoverable
-- [ ] Verify manifests reference exact raw objects
+- [x] Test malformed, missing, duplicate, and unexpected schema fields
+- [x] Verify rejected records are inspectable and recoverable
+- [x] Verify manifests reference exact raw objects
 - [ ] Publish validated datasets and quality report for PP-17
 
 ## 4. Deliverables
@@ -80,3 +80,13 @@ Run all crawlers through common validation and publish quality summaries.
 ## 8. Completion notes
 
 Record source versions, parameters, record counts, quality metrics, test commands/results, and deviations.
+
+### Implementation progress (2026-12-01)
+
+- Added shared JSONL manifest envelope/writer/parser (`schema_version=1.0`) with checksum, size, source parameters, status and reason-code validation. Legacy AlphaFold manifest fields remain compatible with PP-21 and now use the shared canonical JSONL writer.
+- Added content-addressed raw-zone key generation, streaming atomic local writes, SHA-256 verification, generic row validation, duplicate-key detection, and aggregate quality reports.
+- Added source-contract validators for structure metadata, PPI edges, protein ID mappings and GO annotations.
+- Added unit coverage for malformed manifests, field constraints, duplicates, rejected/quarantined rows, raw-key safety and atomic-write failure behavior; added MinIO integration coverage for raw object + manifest URI linkage.
+- Deliberately not migrated existing AlphaFold object keys because PP-21 consumes the established manifest/object-key contract. New source adapters must use the PP-16 raw-zone helper.
+- CI run `46559636055` passed: Ruff lint/format, Mypy, 101 unit tests, 12 integration tests (including MinIO raw-object/manifest linkage), package/CLI smoke checks, and Docker Compose validation.
+- Remaining: generic database upsert/idempotency orchestration and publication of validated dataset/quality-report artifacts for PP-17. These are intentionally left open; this PR provides the reusable contracts and helpers but does not claim the entire PP-16 plan is complete.
