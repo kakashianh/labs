@@ -112,7 +112,9 @@ def download_file(
                 elif offset and status == 206:
                     content_range = response.headers.get("Content-Range", "")
                     if not content_range.startswith(f"bytes {offset}-"):
-                        raise StringSourceError("STRING returned an invalid Content-Range for resume")
+                        raise StringSourceError(
+                            "STRING returned an invalid Content-Range for resume"
+                        )
                 mode = "ab" if offset else "wb"
                 with temporary.open(mode) as output:
                     while chunk := response.read(1024 * 1024):
@@ -172,7 +174,9 @@ def _iter_tsv(path: Path) -> Iterator[list[str]]:
             yield fields
 
 
-def iter_uniprot_aliases(path: Path, taxon_id: int = STRING_TAXON_ID) -> Iterator[tuple[str, str, str]]:
+def iter_uniprot_aliases(
+    path: Path, taxon_id: int = STRING_TAXON_ID
+) -> Iterator[tuple[str, str, str]]:
     """Yield (STRING ID, UniProt accession, alias source) from STRING aliases."""
     for fields in _iter_tsv(path):
         if len(fields) == 4:
