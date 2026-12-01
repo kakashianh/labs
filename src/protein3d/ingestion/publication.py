@@ -118,7 +118,10 @@ def _canonical_jsonl(records: Sequence[Mapping[str, Any]]) -> bytes:
 
 
 def _safe_segment(value: str) -> str:
-    segment = re.sub(r"[^A-Za-z0-9_.-]+", "_", value.strip())
+    raw = value.strip()
+    if not raw or raw in {".", ".."} or "/" in raw or "\\\\" in raw:
+        raise ValueError("Source and version must be safe non-empty path segments")
+    segment = re.sub(r"[^A-Za-z0-9_.-]+", "_", raw)
     if not segment or segment in {".", ".."}:
         raise ValueError("Source and version must be safe non-empty path segments")
     return segment
