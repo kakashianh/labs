@@ -35,7 +35,7 @@ def test_raw_key_is_partitioned_and_content_addressed() -> None:
 @pytest.mark.parametrize(
     ("kwargs", "message"),
     [
-        ({"source": "../escape"}, "safe non-empty"),
+        ({"source": "../escape"}, "path separators"),
         ({"source_version": ".."}, "safe non-empty"),
         ({"checksum": "not-a-digest"}, "SHA-256"),
         ({"extension": "tar.gz"}, "extension"),
