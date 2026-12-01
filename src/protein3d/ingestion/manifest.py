@@ -52,7 +52,9 @@ class IngestionManifestRecord:
         if not self.schema_version.strip():
             raise ValueError("Manifest schema_version must be non-empty")
         try:
-            datetime.fromisoformat(self.retrieved_at.replace("Z", "+00:00"))
+            timestamp = datetime.fromisoformat(self.retrieved_at.replace("Z", "+00:00"))
+            if timestamp.tzinfo is None:
+                raise ValueError("retrieved_at must include a timezone")
         except ValueError as exc:
             raise ValueError("retrieved_at must be an ISO-8601 timestamp") from exc
         if self.size_bytes is not None and self.size_bytes < 0:
