@@ -209,7 +209,6 @@ def _record_artifact_manifest(
     )
 
 
-
 def _register_edge_observation(
     connection: sqlite3.Connection,
     edge_key: str,
@@ -228,6 +227,7 @@ def _register_edge_observation(
         (edge_key, combined_score, evidence_json),
     )
     return True, False
+
 
 def run_string_crawl(
     session: Session,
