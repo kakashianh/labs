@@ -17,6 +17,9 @@ from protein3d.ingestion.string_client import (
 )
 
 
+pytestmark = pytest.mark.unit
+
+
 def _gzip_file(tmp_path: Path, name: str, text: str) -> Path:
     path = tmp_path / name
     with gzip.open(path, "wt", encoding="utf-8") as output:
