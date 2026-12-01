@@ -8,7 +8,6 @@ from urllib.request import Request
 
 import pytest
 
-from protein3d.ingestion.string_crawler import _register_edge_observation
 from protein3d.ingestion.string_client import (
     build_crosswalk,
     build_download_url,
@@ -17,6 +16,7 @@ from protein3d.ingestion.string_client import (
     iter_detailed_interactions,
     iter_uniprot_aliases,
 )
+from protein3d.ingestion.string_crawler import _register_edge_observation
 
 
 pytestmark = pytest.mark.unit
