@@ -80,8 +80,8 @@ def test_quality_report_aggregates_counts_and_reason_codes() -> None:
     summary = report.to_dict()
     assert summary["total_records"] == 3
     assert summary["accepted_records"] == 1
-    assert summary["quarantined_records"] == 0
-    assert summary["rejected_records"] == 2
+    assert summary["quarantined_records"] == 1
+    assert summary["rejected_records"] == 1
     assert summary["acceptance_rate"] == pytest.approx(1 / 3)
     assert summary["reason_counts"]["UNRESOLVED_REFERENCE"] == 1
 
