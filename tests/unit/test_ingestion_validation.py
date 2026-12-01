@@ -1,5 +1,7 @@
 """Unit tests for row-level validation and quality reports."""
 
+from typing import Any
+
 import pytest
 
 from protein3d.ingestion.validation import (
@@ -88,7 +90,7 @@ def test_quality_report_aggregates_counts_and_reason_codes() -> None:
 
 @pytest.mark.unit
 def test_duplicate_keys_are_reported_without_dropping_records() -> None:
-    records = [
+    records: list[dict[str, Any]] = [
         {"source": "string", "id_a": "A", "id_b": "B"},
         {"source": "string", "id_a": "B", "id_b": "A"},
         {"source": "string", "id_a": "A", "id_b": "B"},
