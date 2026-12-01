@@ -207,8 +207,8 @@ def build_crosswalk(
             alias_sources.setdefault((accession, string_id), set()).add(source)
 
     inverse: dict[str, set[str]] = {}
-    for accession, string_ids in candidates.items():
-        for string_id in string_ids:
+    for accession, candidate_ids in candidates.items():
+        for string_id in candidate_ids:
             inverse.setdefault(string_id, set()).add(accession)
 
     crosswalk: list[dict[str, object]] = []
