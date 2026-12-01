@@ -41,8 +41,10 @@ def test_raw_key_is_partitioned_and_content_addressed() -> None:
         ({"extension": "tar.gz"}, "extension"),
     ],
 )
-def test_raw_key_rejects_unsafe_components(kwargs, message: str) -> None:
-    values = {
+def test_raw_key_rejects_unsafe_components(
+    kwargs: dict[str, Any], message: str
+) -> None:
+    values: dict[str, Any] = {
         "source": "string",
         "source_version": "12.5",
         "retrieved_on": date(2026, 12, 1),
