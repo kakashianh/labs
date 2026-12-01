@@ -47,28 +47,28 @@ Related plans: [PP-12](../PP-12%20Design%20metadata%20database%20schema%20and%20
 Pin the source release and document the source schema and retrieval semantics before writing the crawler.
 
 **To-do**
-- [ ] Select and record the exact STRING release, API version or bulk resource, endpoint, and source schema version.
-- [ ] Verify the selected retrieval strategy covers interactions between proteins assigned to different request batches; document limits and completeness assumptions.
-- [ ] Configure organism/taxonomy `9606`, release, confidence threshold (default `700`), timeout, bounded retries/backoff, batch size, concurrency, and caller identity.
-- [ ] Define the canonical input cohort query: resolved PP-12A UniProt mappings for taxonomy `9606`; fail preflight if the eligible cohort is unexpectedly empty.
-- [ ] Define UniProt-to-STRING mapping behavior, including no match, multiple matches, deprecated/obsolete accessions, isoforms, and conflicting mappings.
-- [ ] Define score semantics and field mapping for combined score and all available evidence channels. Preserve native `0–1000` values.
-- [ ] Record a small representative source response and schema fixture without committing a full STRING dataset.
+- [x] Pin STRING release `12.5`, human organism-filtered bulk resources `9606.protein.aliases.v12.5.txt.gz` and `9606.protein.links.detailed.v12.5.txt.gz`; record the source URL and normalized schema version.
+- [x] Use the complete organism-filtered detailed-links bulk file rather than cohort-chunked network API calls; filtering the full human source file preserves cross-partition interactions.
+- [x] Configure taxonomy `9606`, explicit release, native threshold default `700`, request timeout, bounded exponential retries, `Retry-After`, HTTP Range resume, and a project User-Agent.
+- [x] Select only proteins with `organism_id=9606`, canonical accession, and a resolved exact UniProt mapping; fail preflight for an empty cohort.
+- [x] Define exact UniProt_AC/UniProt_ID alias matching; no alias is unresolved, multiple STRING IDs or shared STRING IDs are ambiguous, and only one-to-one mappings are admitted.
+- [x] Parse combined, neighborhood, fusion, cooccurrence, coexpression, experimental, database, and textmining scores as native integers `0–1000`.
+- [x] Add compact gzip TSV fixtures covering the STRING aliases and detailed-links schemas; no full source dump is committed.
 
 ### Step 2 — Implement cohort mapping and interaction retrieval
 
 Implement a source adapter with deterministic batching, complete edge coverage, and resumable execution.
 
 **To-do**
-- [ ] Load the bounded canonical cohort from PP-12A and retain internal UUID, UniProt accession, taxonomy, and source snapshot provenance.
-- [ ] Resolve cohort UniProt accessions to STRING protein IDs using the documented STRING mapping endpoint/resource.
-- [ ] Persist the mapping crosswalk as a versioned artifact with match status, confidence/metadata returned by STRING, and reason codes for unresolved or ambiguous mappings.
-- [ ] Do not create a parallel protein registry or silently write duplicate external mappings; coordinate persistent mapping ownership with PP-15.
-- [ ] Implement the selected interaction retrieval method with deterministic partitions/batches and explicit request parameters.
-- [ ] Ensure cross-batch interactions are not omitted; deduplicate overlapping batch responses using a stable undirected interaction key while retaining source observations.
-- [ ] Capture raw response bytes (or exact downloaded source files) before parsing or normalization.
-- [ ] Handle HTTP 429 and rate-limit headers, transient 5xx/network failures, invalid responses, bounded retries, and permanent failures distinctly.
-- [ ] Persist per-batch checkpoints/status so a failed run can resume without re-fetching or corrupting completed partitions.
+- [x] Load the PP-12A cohort from PP-12 `proteins` and resolved `protein_id_mappings`; retain UUID, accession, taxonomy, and deterministic cohort digest.
+- [x] Resolve exact accessions from the pinned STRING protein aliases bulk resource.
+- [x] Publish a release-versioned crosswalk artifact with STRING alias source, candidate IDs, mapped/unresolved/ambiguous status, and stable reason codes.
+- [x] Reuse existing internal UUIDs and publish the crosswalk only; PP-14 does not create proteins or write competing `protein_id_mappings`.
+- [x] Download the complete pinned organism-specific detailed-links resource; the bulk resource is the complete interaction universe, so no request partitioning is required.
+- [x] Full-file filtering avoids cross-batch omissions; canonical undirected edge keys deduplicate AB/BA observations and count conflicts.
+- [x] Store exact compressed aliases and detailed-links source files in the PP-16 raw zone before parsing.
+- [x] Handle retryable HTTP/network failures, HTTP 429 `Retry-After`, permanent HTTP failures, size limits, and bounded retry count.
+- [x] Persist each raw resource's completed status, object key/URI, checksum, size, URL, attempt count, and completion time in `dataset_runs.provenance`; retry restores missing local files from MinIO before redownloading.
 - [ ] Record partial failures and allow the run to remain incomplete/failed until all required partitions have been processed.
 
 ### Step 3 — Normalize and persist raw, validated, and rejected data
@@ -76,31 +76,31 @@ Implement a source adapter with deterministic batching, complete edge coverage, 
 Use PP-16 conventions and PP-12 artifact metadata. Keep raw source observations immutable.
 
 **To-do**
-- [ ] Store raw STRING responses/files under the shared raw-zone layout partitioned by source, pinned release, and dataset-run/snapshot identity.
-- [ ] Generate a manifest containing source/release/API version, endpoint/resource, organism, parameters, retrieval timestamps, partition/batch identifiers, object URI, byte size, checksum algorithm/value, and completion status.
-- [ ] Preserve source STRING IDs for both endpoints, original source row/response provenance, combined score, and every available evidence-channel score.
-- [ ] Produce a normalized interaction record with at least: `taxon_id`, `protein_id_a`, `protein_id_b`, `string_id_a`, `string_id_b`, `combined_score`, available evidence scores, `string_release`, and source snapshot/run reference.
-- [ ] Canonicalize undirected endpoint ordering for the normalized logical edge key while preserving the original source endpoint order in raw data.
-- [ ] Keep raw observations separate from normalized unique edges; do not collapse distinct evidence/provenance records prematurely.
-- [ ] Separate raw, validated, and rejected/quarantined outputs using PP-16's shared conventions; every rejected record must have a stable reason code and source reference.
-- [ ] Use deterministic partition names and atomic object writes; verify size and checksum before publishing a manifest entry as complete.
-- [ ] Store artifact metadata through PP-12's existing `artifacts` / dataset-run contracts. Do not add a new relational PPI-edge table in PP-14.
-- [ ] Make same-release/same-parameter reruns idempotent. A changed release or parameter set must create a distinguishable source snapshot/run, not overwrite prior raw artifacts.
+- [x] Store raw STRING source files under the shared `raw/string/version=12.5/date=...` content-addressed layout and link artifacts to the dataset run.
+- [x] Generate the PP-16 JSONL manifest with source/release, resource URL, taxonomy, parameters, retrieval time, URI, size, SHA-256, and artifact status.
+- [x] Preserve both STRING IDs, source-file checksum, canonical source edge key, combined score, and all seven available evidence channels in normalized edges.
+- [x] Publish normalized records with the required fields, UniProt accessions, schema version, source file checksum, and dataset-run UUID.
+- [x] Canonicalize normalized endpoints and stable edge key; immutable raw compressed source preserves original row ordering.
+- [x] Preserve the complete raw source files independently from the deduplicated normalized induced-subgraph output.
+- [x] Publish raw source artifacts, validated crosswalk/interactions, and rejected interactions with stable reason codes under PP-16 manifest conventions.
+- [x] Use release/date/content-addressed keys, atomic local raw writes for downloads, MinIO HEAD plus GET checksum verification, and manifest publication after verification.
+- [x] Register artifacts against existing `artifacts`, `dataset_runs`, and `jobs`; no PPI edge table or migration added.
+- [x] Use PP-16 logical idempotency keys; release, threshold, and cohort snapshot digest define distinct runs, while raw keys are content-addressed.
 
 ### Step 4 — Validate quality and publish the downstream handoff
 
 Validate source integrity, cohort membership, scores, mapping coverage, and output reproducibility before PP-17/PP-19 consume the dataset.
 
 **To-do**
-- [ ] Validate taxonomy, required endpoint IDs, endpoint mapping cardinality, numeric score types, and native score range `0–1000`.
-- [ ] Detect and report self-loops, duplicate/reversed edges, repeated source observations, missing IDs, ambiguous mappings, out-of-cohort endpoints, and malformed rows.
-- [ ] Apply the configured confidence threshold to a derived validated view; preserve below-threshold source observations in raw/quality outputs.
-- [ ] Produce counts for source rows, unique logical interactions, above/below-threshold interactions, self-loops, duplicates, rejected records, unresolved/ambiguous IDs, and out-of-cohort endpoints.
-- [ ] Report interaction counts by confidence bands and mapping coverage (cohort proteins mapped / eligible cohort proteins).
-- [ ] Verify that normalized endpoints resolve to existing PP-12 protein UUIDs and that no endpoint was fabricated.
-- [ ] Verify representative UniProt accessions and STRING IDs against PP-15's mapping contract; document ownership of any shared mapping utility.
-- [ ] Test same-run rerun and interrupted-run resume, including manifest/checksum consistency and absence of duplicate logical edges.
-- [ ] Publish normalized schema, manifest, source release, parameters, quality report, known limitations, and a bounded sample for PP-17/PP-19.
+- [x] Validate human taxon, required STRING IDs, unique one-to-one mapping cardinality, integer score fields, and native `0–1000` range.
+- [x] Count and quarantine self-loops, duplicate/reversed observations, conflicting duplicates, unresolved/ambiguous crosswalk rows, and out-of-cohort endpoints; malformed detailed rows fail the source parse.
+- [x] Apply configurable native threshold default `700` only to normalized output; below-threshold rows remain in raw source and quality counts.
+- [x] Publish source, unique, accepted, below-threshold, self-loop, duplicate/conflicting duplicate, out-of-cohort, and mapping-status counts.
+- [x] Publish native confidence bands and mapped/eligible cohort coverage in the quality report.
+- [x] Derive normalized UUID endpoints exclusively from the PP-12A cohort query; no protein rows are created.
+- [x] Reuse PP-12's resolved UniProt mapping contract and exact STRING alias policy; PP-14 publishes a crosswalk without competing persistent mapping writes.
+- [x] Automated tests cover deterministic edge keys, HTTP Range resume, disk-backed edge deduplication, and a PostgreSQL interrupted-run retry that restores the first raw resource from an S3-compatible store and proves same-run idempotency. A live real-MinIO/STRING run remains required.
+- [x] Publish normalized schema version, manifest, release/parameters, quality report, known limitations, and CLI bounded-sample support.
 - [ ] Document the handoff contract for PP-26/PP-27 without implementing graph schema or graph writes in PP-14.
 
 ## 4. Deliverables
@@ -148,7 +148,14 @@ Validate source integrity, cohort membership, scores, mapping coverage, and outp
 - **PP-26/PP-27:** consume stable endpoint UUIDs and PPI edge attributes; own JanusGraph schema and graph persistence.
 - **Handoff rule:** publish source release, API/schema version, cohort snapshot, normalized schema, manifest, checksums, quality metrics, rejected-record reason codes, and known limitations. Any shared contract change must be coordinated with its owning plan and affected consumers.
 
-## 8. Completion notes
+## 8. Implementation notes (PR in progress)
+
+- Source release pinned to STRING `12.5`; resources are the organism-filtered aliases and detailed-links bulk files for taxonomy `9606`.
+- Full-file bulk retrieval is chosen because the human organism-filtered detailed file is approximately 98.2 MB and contains the complete human interaction set; filtering this file against the cohort avoids API chunk-boundary omissions. The official download page describes detailed links as including evidence-channel subscores and states scores are multiplied by 1000.
+- Current implementation includes the pinned source adapter, exact alias crosswalk, normalized induced-subgraph writer, disk-backed SQLite edge deduplication for full-cohort memory bounds, PP-16 raw/manifest integration, MinIO readback verification, quality report, CLI, and fixture/PostgreSQL cohort tests.
+- Remaining before PP-14 completion: PostgreSQL resource-level checkpoint lifecycle, live bounded STRING sample, full MinIO/DB idempotency/resume integration test, and final handoff documentation after live validation.
+
+## 9. Completion notes
 
 Record:
 - STRING release, API version or bulk resource/schema, endpoint, and retrieval date.
