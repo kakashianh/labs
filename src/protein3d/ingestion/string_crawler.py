@@ -33,7 +33,6 @@ from protein3d.ingestion.string_client import (
 from protein3d.metadata.models import Artifact, DatasetRun, Job, Protein, ProteinIdMapping
 from protein3d.metadata.storage import S3ArtifactStorage
 
-
 STRING_SOURCE = "string"
 DATASET_NAME = "string_human_ppi"
 DATASET_TYPE = "ppi_source_ingestion"
