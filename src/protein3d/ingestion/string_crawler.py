@@ -488,7 +488,7 @@ def run_string_crawl(
                 "retrieved_at": retrieved_at,
                 "known_limitations": [
                     "STRING functional association is not equivalent to direct physical binding.",
-                    "Only exact, unique UniProt aliases are accepted; ambiguous aliases are excluded.",
+                    "Only exact UniProt aliases are accepted; ambiguous aliases are excluded.",
                     "Below-threshold and out-of-cohort observations remain in immutable raw files.",
                 ],
             }
