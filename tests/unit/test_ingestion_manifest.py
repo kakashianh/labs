@@ -96,7 +96,7 @@ def test_jsonl_writer_preserves_legacy_mapping_shape(tmp_path: Path) -> None:
 
 
 @pytest.mark.unit
-def test_jsonl_writer_rejects_non_json_values(tmp_path) -> None:
+def test_jsonl_writer_rejects_non_json_values(tmp_path: Path) -> None:
     path = tmp_path / "invalid.jsonl"
     with JsonlManifestWriter(path) as writer:
         with pytest.raises(ValueError, match="not JSON serializable"):
