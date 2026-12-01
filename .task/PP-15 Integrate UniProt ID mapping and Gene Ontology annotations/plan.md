@@ -81,3 +81,44 @@ Produce joinable mapping and annotation tables for Spark and ML preparation.
 ## 8. Completion notes
 
 Record source versions, parameters, record counts, quality metrics, test commands/results, and deviations.
+## 9. Addendum — Resolve secondary/obsolete UniProt accessions for STRING interoperability
+
+### Context and verified evidence
+
+The first bounded PP-14 live run against STRING 12.5 processed 10 PP-12A cohort proteins but mapped only 2. Investigation of the exact STRING 12.5 `9606.protein.aliases` resource confirmed that the remaining 8 accessions exist as `Ensembl_UniProt` synonyms, but not as `UniProt_AC` aliases. The current PP-14 policy intentionally accepts only exact, unique `UniProt_AC` matches. Do not weaken that policy or treat an `Ensembl_UniProt` synonym as a canonical accession.
+
+The issue is therefore assigned to PP-15: resolve cohort accessions that are secondary, obsolete, or otherwise non-primary against an authoritative UniProt mapping source, then expose only verified canonical accessions to downstream consumers. The original PP-12A accession and internal `protein_id` must remain unchanged and traceable.
+
+### Step 1A — Define accession lifecycle and resolution contract
+
+- [ ] Distinguish primary/current, secondary, obsolete/deleted, isoform, and unmapped UniProt accessions.
+- [ ] Use the official UniProt ID Mapping service and/or authoritative UniProt accession records as the resolution authority; record the exact source, retrieval timestamp, and source/release metadata.
+- [ ] Define accepted mapping cardinalities. Automatically resolve only deterministic, biologically valid one-to-one accession redirects to a current canonical accession. Do not automatically collapse one-to-many, many-to-one, deleted-without-replacement, or isoform-ambiguous cases.
+- [ ] Preserve the original accession as an immutable input identifier; store the resolved canonical accession as a separate mapping result with status and provenance. Never rewrite the PP-12A cohort accession or internal UUID in place.
+- [ ] Define taxonomy (`9606`), reviewed/unreviewed handling, isoform policy, and canonical target validation.
+
+### Step 2A — Implement and persist canonical accession resolution
+
+- [ ] Add a bounded, batched UniProt resolution adapter with retry/backoff, rate-limit handling, timeout, and persistent cache keyed by source accession plus mapping-source version.
+- [ ] Reuse existing `protein_id` UUIDs and PP-12 mapping repository contracts; do not create duplicate protein rows or a competing identifier registry.
+- [ ] Persist resolution results using the existing `protein_id_mappings` model/contract, with explicit source namespace, original source ID, canonical target, status, and provenance. Coordinate schema or ownership changes with PP-12/PP-15 contracts before implementation.
+- [ ] Preserve all candidates and evidence for ambiguous outcomes; do not select a candidate based only on a STRING synonym, gene symbol, or convenient one-to-one observation in the current sample.
+- [ ] Make repeated resolution idempotent and ensure source-version changes create traceable new mapping observations rather than silently overwriting history.
+
+### Step 4A — Validate downstream STRING interoperability
+
+- [ ] Add fixtures for primary accessions, secondary accessions with a single current replacement, obsolete/deleted accessions, one-to-many candidates, isoforms, and unmapped accessions.
+- [ ] Add unit and integration tests for taxonomy validation, cardinality policy, provenance, caching, retry/resume, and idempotency.
+- [ ] Re-run the same PP-14 bounded STRING 12.5 sample after PP-15 resolution is available; PP-14 must continue matching only canonical accessions through exact `UniProt_AC` aliases.
+- [ ] Reconcile all 10 cohort members individually: original accession, resolution status, canonical accession (if any), STRING ID, and reason for any remaining unresolved result.
+- [ ] Validate normalized PPI endpoints still reference only existing cohort UUIDs; compare mapped coverage, accepted edges, quality counts, artifact checksums, and run provenance.
+- [ ] Do not declare PP-14 live acceptance criteria complete until the bounded sample has been re-run and reviewed. A zero-edge result is not automatically a failure if source evidence demonstrates that no eligible induced-subgraph edges exist.
+
+### Safety and ownership constraints
+
+- PP-15 owns authoritative UniProt accession lifecycle resolution.
+- PP-14 owns STRING source acquisition and exact STRING alias matching; it must not independently reinterpret secondary/obsolete UniProt accessions.
+- PP-12A original cohort identifiers and opaque UUIDs remain stable.
+- Never blanket-accept `Ensembl_UniProt` aliases as canonical UniProt accessions.
+- Never infer canonical identity from gene symbols alone.
+- Keep unresolved/ambiguous outcomes inspectable; no silent cohort expansion or protein duplication.
