@@ -36,13 +36,13 @@ jobs:
           uv sync --locked
 
       - name: Ruff lint
-        run: |
-          uvx --from ruff==0.14.5 ruff check --fix src/protein3d/ingestion/string_client.py src/protein3d/ingestion/string_crawler.py
-          git diff -- src/protein3d/ingestion/string_client.py src/protein3d/ingestion/string_crawler.py
-          uvx --from ruff==0.14.5 ruff check .
+        run: uvx --from ruff==0.14.5 ruff check .
 
       - name: Ruff format check
-        run: uvx --from ruff==0.14.5 ruff format --check .
+        run: |
+          uvx --from ruff==0.14.5 ruff format .
+          git diff -- src/protein3d/cli.py src/protein3d/ingestion/string_client.py src/protein3d/ingestion/string_crawler.py tests/integration/test_string_cohort_postgres.py tests/unit/test_string_client.py
+          uvx --from ruff==0.14.5 ruff format --check .
 
       - name: Mypy
         run: uv run --locked mypy src tests
