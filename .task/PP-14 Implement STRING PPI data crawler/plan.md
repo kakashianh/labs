@@ -152,7 +152,7 @@ Validate source integrity, cohort membership, scores, mapping coverage, and outp
 
 - Source release pinned to STRING `12.5`; resources are the organism-filtered aliases and detailed-links bulk files for taxonomy `9606`.
 - Full-file bulk retrieval is chosen because the human organism-filtered detailed file is approximately 98.2 MB and contains the complete human interaction set; filtering this file against the cohort avoids API chunk-boundary omissions. The official download page describes detailed links as including evidence-channel subscores and states scores are multiplied by 1000.
-- Current implementation includes the pinned source adapter, exact alias crosswalk, normalized induced-subgraph writer, PP-16 raw/manifest integration, MinIO readback verification, quality report, CLI, and fixture/PostgreSQL cohort tests.
+- Current implementation includes the pinned source adapter, exact alias crosswalk, normalized induced-subgraph writer, disk-backed SQLite edge deduplication for full-cohort memory bounds, PP-16 raw/manifest integration, MinIO readback verification, quality report, CLI, and fixture/PostgreSQL cohort tests.
 - Remaining before PP-14 completion: PostgreSQL resource-level checkpoint lifecycle, live bounded STRING sample, full MinIO/DB idempotency/resume integration test, and final handoff documentation after live validation.
 
 ## 9. Completion notes
