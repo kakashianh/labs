@@ -331,13 +331,16 @@ def run_string_crawl(
                 ("9606.protein.aliases", alias_download),
                 ("9606.protein.links.detailed", links_download),
             ):
-                object_key = build_raw_object_key(
-                    source=STRING_SOURCE,
-                    source_version=release,
-                    retrieved_on=retrieved_on,
-                    logical_name=name,
-                    checksum=result.sha256,
-                    extension="txtgz",
+                object_key = (
+                    f"runs/{run.dataset_run_id}/"
+                    + build_raw_object_key(
+                        source=STRING_SOURCE,
+                        source_version=release,
+                        retrieved_on=retrieved_on,
+                        logical_name=name,
+                        checksum=result.sha256,
+                        extension="txtgz",
+                    )
                 )
                 uri, checksum, size = _upload_artifact(
                     session,
@@ -554,8 +557,8 @@ def run_string_crawl(
                 if integrity.size_bytes == 0:
                     continue
                 object_key = (
-                    f"validated/{STRING_SOURCE}/version={release}/"
-                    f"{name}-{integrity.checksum}."
+                    f"runs/{run.dataset_run_id}/validated/{STRING_SOURCE}/"
+                    f"version={release}/{name}-{integrity.checksum}."
                     f"{'jsonl' if artifact_format == 'jsonl' else 'json'}"
                 )
                 uri, checksum, size = _upload_artifact(
