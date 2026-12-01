@@ -121,8 +121,13 @@ class RecordValidator:
                         )
                     )
                 continue
+            numeric_types = (
+                rule.expected_type
+                if isinstance(rule.expected_type, tuple)
+                else (rule.expected_type,)
+            )
             if not isinstance(value, rule.expected_type) or (
-                isinstance(value, bool) and rule.expected_type in {int, float}
+                isinstance(value, bool) and any(item in {int, float} for item in numeric_types)
             ):
                 issues.append(
                     ValidationIssue(
