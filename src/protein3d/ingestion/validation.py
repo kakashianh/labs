@@ -200,7 +200,9 @@ class RecordValidator:
         )
 
 
-def find_duplicate_keys(records: list[Mapping[str, Any]], key_fields: tuple[str, ...]) -> set[tuple[Any, ...]]:
+def find_duplicate_keys(
+    records: list[Mapping[str, Any]], key_fields: tuple[str, ...]
+) -> set[tuple[Any, ...]]:
     """Return duplicate stable-key tuples without dropping source rows."""
     if not key_fields:
         raise ValueError("At least one stable-key field is required")
