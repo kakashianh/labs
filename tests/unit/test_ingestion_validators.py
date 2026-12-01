@@ -55,7 +55,7 @@ def test_ppi_edge_preserves_source_score_and_rejects_self_interaction() -> None:
 
 
 @pytest.mark.unit
-def test_ppi_edge_quarantines_unknown_confidence_scale_without_rewriting_score() -> None:
+def test_ppi_edge_warns_on_unknown_confidence_scale_without_rewriting_score() -> None:
     record = {
         "source_protein_id": "protein-1",
         "target_protein_id": "protein-2",
