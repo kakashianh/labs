@@ -209,6 +209,26 @@ def _record_artifact_manifest(
     )
 
 
+
+def _register_edge_observation(
+    connection: sqlite3.Connection,
+    edge_key: str,
+    combined_score: int,
+    evidence_json: str,
+) -> tuple[bool, bool]:
+    """Insert a new undirected edge or report a duplicate/conflicting observation."""
+    previous = connection.execute(
+        "SELECT combined_score, evidence_json FROM seen_edges WHERE edge_key = ?",
+        (edge_key,),
+    ).fetchone()
+    if previous is not None:
+        return False, previous != (combined_score, evidence_json)
+    connection.execute(
+        "INSERT INTO seen_edges(edge_key, combined_score, evidence_json) VALUES (?, ?, ?)",
+        (edge_key, combined_score, evidence_json),
+    )
+    return True, False
+
 def run_string_crawl(
     session: Session,
     settings: Settings,
@@ -440,13 +460,15 @@ def run_string_crawl(
                     evidence_json = json.dumps(
                         dict(interaction.evidence_scores), sort_keys=True, separators=(",", ":")
                     )
-                    previous = edge_index.execute(
-                        "SELECT combined_score, evidence_json FROM seen_edges WHERE edge_key = ?",
-                        (edge_key,),
-                    ).fetchone()
-                    if previous is not None:
+                    is_new, is_conflicting = _register_edge_observation(
+                        edge_index,
+                        edge_key,
+                        interaction.combined_score,
+                        evidence_json,
+                    )
+                    if not is_new:
                         edge_counts["duplicate_observations"] += 1
-                        if previous != (interaction.combined_score, evidence_json):
+                        if is_conflicting:
                             edge_counts["conflicting_duplicate_observations"] += 1
                             _jsonl_write(
                                 rejected,
@@ -458,11 +480,6 @@ def run_string_crawl(
                                 },
                             )
                         continue
-                    edge_index.execute(
-                        "INSERT INTO seen_edges(edge_key, combined_score, evidence_json) "
-                        "VALUES (?, ?, ?)",
-                        (edge_key, interaction.combined_score, evidence_json),
-                    )
                     edge_counts["unique_mapped_interactions"] += 1
                     if interaction.combined_score < 400:
                         confidence_bands["0_399"] += 1
