@@ -7,6 +7,7 @@ import hashlib
 import time
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -73,46 +74,81 @@ def download_file(
     user_agent: str = "Protein3D-PPI/0.1 (+https://github.com/kakashianh/labs)",
     backoff_seconds: float = 1.0,
 ) -> DownloadResult:
-    """Stream a source file to disk with bounded retries and checksum verification."""
+    """Stream a source file with bounded retries and HTTP Range resume support."""
     if timeout_seconds <= 0 or max_retries < 0 or max_bytes < 1:
         raise ValueError("Invalid STRING download limits")
     destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_suffix(destination.suffix + ".part")
     last_error: Exception | None = None
     for attempt in range(max_retries + 1):
-        temporary = destination.with_suffix(destination.suffix + ".part")
+        offset = temporary.stat().st_size if temporary.exists() else 0
         digest = hashlib.sha256()
-        size = 0
-        try:
-            request = Request(url, headers={"User-Agent": user_agent, "Accept-Encoding": "identity"})
-            with urlopen(request, timeout=timeout_seconds) as response, temporary.open("wb") as output:
-                status = getattr(response, "status", 200)
-                if status != 200:
-                    raise StringSourceError(f"STRING download returned HTTP {status}")
-                while chunk := response.read(1024 * 1024):
-                    size += len(chunk)
-                    if size > max_bytes:
-                        raise StringSourceError(f"STRING source exceeds max_bytes={max_bytes}")
+        if offset:
+            with temporary.open("rb") as partial:
+                while chunk := partial.read(1024 * 1024):
                     digest.update(chunk)
-                    output.write(chunk)
-                output.flush()
+        size = offset
+        try:
+            headers = {"User-Agent": user_agent, "Accept-Encoding": "identity"}
+            if offset:
+                headers["Range"] = f"bytes={offset}-"
+            request = Request(url, headers=headers)
+            with urlopen(request, timeout=timeout_seconds) as response:
+                status = getattr(response, "status", 200)
+                if status not in {200, 206}:
+                    raise StringSourceError(f"STRING download returned HTTP {status}")
+                if offset and status != 206:
+                    offset = 0
+                    size = 0
+                    digest = hashlib.sha256()
+                elif offset and status == 206:
+                    content_range = response.headers.get("Content-Range", "")
+                    if not content_range.startswith(f"bytes {offset}-"):
+                        raise StringSourceError("STRING returned an invalid Content-Range for resume")
+                mode = "ab" if offset else "wb"
+                with temporary.open(mode) as output:
+                    while chunk := response.read(1024 * 1024):
+                        size += len(chunk)
+                        if size > max_bytes:
+                            raise StringSourceError(
+                                f"STRING source exceeds max_bytes={max_bytes}"
+                            )
+                        digest.update(chunk)
+                        output.write(chunk)
+                    output.flush()
             if size == 0:
                 raise StringSourceError("STRING returned an empty source file")
             temporary.replace(destination)
             return DownloadResult(destination, url, size, digest.hexdigest(), attempt + 1)
         except (HTTPError, URLError, TimeoutError, OSError, StringSourceError) as exc:
             last_error = exc
-            temporary.unlink(missing_ok=True)
-            if isinstance(exc, HTTPError) and exc.code not in {408, 425, 429, 500, 502, 503, 504}:
+            retryable = not isinstance(exc, HTTPError) or exc.code in {
+                408, 425, 429, 500, 502, 503, 504
+            }
+            if not retryable or isinstance(exc, StringSourceError):
+                temporary.unlink(missing_ok=True)
                 break
             if attempt < max_retries:
-                retry_after = (
-                    float(exc.headers.get("Retry-After", "0"))
-                    if isinstance(exc, HTTPError) and exc.headers is not None
-                    else 0.0
-                )
-                time.sleep(max(retry_after, backoff_seconds * (2**attempt)))
-    raise StringSourceError(f"Could not download STRING source after {max_retries + 1} attempt(s): {last_error}")
+                retry_after = 0.0
+                if isinstance(exc, HTTPError) and exc.headers is not None:
+                    value = exc.headers.get("Retry-After", "0")
+                    try:
+                        retry_after = float(value)
+                    except ValueError:
+                        try:
+                            from email.utils import parsedate_to_datetime
 
+                            retry_date = parsedate_to_datetime(value)
+                            retry_after = max(
+                                0.0, (retry_date - datetime.now(UTC)).total_seconds()
+                            )
+                        except (TypeError, ValueError, OverflowError):
+                            retry_after = 0.0
+                time.sleep(max(retry_after, backoff_seconds * (2**attempt)))
+    temporary.unlink(missing_ok=True)
+    raise StringSourceError(
+        f"Could not download STRING source after {max_retries + 1} attempt(s): {last_error}"
+    )
 
 def _iter_tsv(path: Path) -> Iterator[list[str]]:
     with gzip.open(path, "rt", encoding="utf-8", newline="") as source:
