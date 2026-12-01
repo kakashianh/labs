@@ -62,9 +62,7 @@ def get_or_create_ingestion_run(
         dataset_name=dataset_name,
         parameters=parameters,
     )
-    session.execute(
-        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": key}
-    )
+    session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": key})
     existing = session.scalar(select(Job).where(Job.idempotency_key == key))
     if existing is not None:
         if existing.dataset_run_id is None:
