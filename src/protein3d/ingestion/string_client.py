@@ -120,9 +120,7 @@ def download_file(
                     while chunk := response.read(1024 * 1024):
                         size += len(chunk)
                         if size > max_bytes:
-                            raise StringSourceError(
-                                f"STRING source exceeds max_bytes={max_bytes}"
-                            )
+                            raise StringSourceError(f"STRING source exceeds max_bytes={max_bytes}")
                         digest.update(chunk)
                         output.write(chunk)
                     output.flush()
@@ -133,7 +131,13 @@ def download_file(
         except (HTTPError, URLError, TimeoutError, OSError, StringSourceError) as exc:
             last_error = exc
             retryable = not isinstance(exc, HTTPError) or exc.code in {
-                408, 425, 429, 500, 502, 503, 504
+                408,
+                425,
+                429,
+                500,
+                502,
+                503,
+                504,
             }
             if not retryable or isinstance(exc, StringSourceError):
                 temporary.unlink(missing_ok=True)
@@ -147,9 +151,7 @@ def download_file(
                     except ValueError:
                         try:
                             retry_date = parsedate_to_datetime(value)
-                            retry_after = max(
-                                0.0, (retry_date - datetime.now(UTC)).total_seconds()
-                            )
+                            retry_after = max(0.0, (retry_date - datetime.now(UTC)).total_seconds())
                         except (TypeError, ValueError, OverflowError):
                             retry_after = 0.0
                 time.sleep(max(retry_after, backoff_seconds * (2**attempt)))
@@ -157,6 +159,9 @@ def download_file(
         f"Could not download STRING source after {max_retries + 1} attempt(s); "
         f"partial file retained at {temporary}: {last_error}"
     )
+
+
+
 
 def _iter_tsv(path: Path) -> Iterator[list[str]]:
     with gzip.open(path, "rt", encoding="utf-8", newline="") as source:
@@ -218,25 +223,29 @@ def build_crosswalk(
         string_ids = sorted(candidates[accession])
         unique_ids = [item for item in string_ids if len(inverse[item]) == 1]
         ambiguous = len(string_ids) > 1 or any(len(inverse[item]) > 1 for item in string_ids)
-        status = "mapped" if len(unique_ids) == 1 and not ambiguous else (
-            "ambiguous" if string_ids else "unresolved"
+        status = (
+            "mapped"
+            if len(unique_ids) == 1 and not ambiguous
+            else ("ambiguous" if string_ids else "unresolved")
         )
         if status == "mapped":
             resolved[unique_ids[0]] = protein_id
         counts[status] += 1
-        crosswalk.append({
-            "taxon_id": STRING_TAXON_ID,
-            "uniprot_accession": accession,
-            "protein_id": protein_id,
-            "string_ids": string_ids,
-            "alias_sources": {
-                item: sorted(alias_sources.get((accession, item), set())) for item in string_ids
-            },
-            "mapping_status": status,
-            "reason_code": None if status == "mapped" else (
-                "NO_STRING_ALIAS" if not string_ids else "AMBIGUOUS_STRING_ALIAS"
-            ),
-        })
+        crosswalk.append(
+            {
+                "taxon_id": STRING_TAXON_ID,
+                "uniprot_accession": accession,
+                "protein_id": protein_id,
+                "string_ids": string_ids,
+                "alias_sources": {
+                    item: sorted(alias_sources.get((accession, item), set())) for item in string_ids
+                },
+                "mapping_status": status,
+                "reason_code": None
+                if status == "mapped"
+                else ("NO_STRING_ALIAS" if not string_ids else "AMBIGUOUS_STRING_ALIAS"),
+            }
+        )
     return crosswalk, resolved, counts
 
 
@@ -244,9 +253,7 @@ def iter_detailed_interactions(path: Path) -> Iterator[StringInteraction]:
     """Parse STRING detailed links while preserving native 0..1000 scores."""
     for fields in _iter_tsv(path):
         if len(fields) != 10:
-            raise StringSourceError(
-                f"Expected 10 detailed-link columns, received {len(fields)}"
-            )
+            raise StringSourceError(f"Expected 10 detailed-link columns, received {len(fields)}")
         string_a, string_b, *raw_scores = fields
         try:
             scores = [int(value) for value in raw_scores]
