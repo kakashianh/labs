@@ -58,7 +58,7 @@ def test_raw_key_rejects_unsafe_components(
 
 
 @pytest.mark.unit
-def test_atomic_write_streams_hash_and_replaces_destination(tmp_path) -> None:
+def test_atomic_write_streams_hash_and_replaces_destination(tmp_path: Path) -> None:
     destination = tmp_path / "raw" / "sample.tsv"
     destination.parent.mkdir()
     destination.write_bytes(b"old snapshot")
