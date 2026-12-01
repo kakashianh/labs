@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -25,6 +24,7 @@ from protein3d.ingestion.alphafold import (
     manifest_record,
 )
 from protein3d.ingestion.alphafold_repository import persist_alpha_fold_artifacts
+from protein3d.ingestion.manifest import write_jsonl_record
 from protein3d.ingestion.minio_storage import MinioObjectStore
 from protein3d.metadata.models import (
     DatasetRun,
