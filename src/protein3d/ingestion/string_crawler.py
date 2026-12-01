@@ -351,14 +351,16 @@ def run_string_crawl(
                     content_type="application/gzip",
                     artifact_format="gzip",
                 )
-                raw_objects.append({
-                    "object_key": object_key,
-                    "uri": uri,
-                    "checksum": checksum,
-                    "size_bytes": size,
-                    "url": result.url,
-                    "attempts": result.attempts,
-                })
+                raw_objects.append(
+                    {
+                        "object_key": object_key,
+                        "uri": uri,
+                        "checksum": checksum,
+                        "size_bytes": size,
+                        "url": result.url,
+                        "attempts": result.attempts,
+                    }
+                )
                 _record_artifact_manifest(
                     manifest_stream,
                     object_key=object_key,
@@ -391,9 +393,10 @@ def run_string_crawl(
             rejected_path = root / "rejected-interactions.jsonl"
             edge_counts: Counter[str] = Counter()
             seen_edges: dict[str, tuple[int, dict[str, int]]] = {}
-            with validated_path.open("w", encoding="utf-8") as accepted, rejected_path.open(
-                "w", encoding="utf-8"
-            ) as rejected:
+            with (
+                validated_path.open("w", encoding="utf-8") as accepted,
+                rejected_path.open("w", encoding="utf-8") as rejected,
+            ):
                 for interaction in iter_detailed_interactions(links_path):
                     edge_counts["source_rows"] += 1
                     left = string_to_protein.get(interaction.string_id_a)
@@ -401,23 +404,29 @@ def run_string_crawl(
                     if left is None or right is None:
                         if left is not None or right is not None:
                             edge_counts["out_of_cohort"] += 1
-                            _jsonl_write(rejected, {
-                                "reason_code": "OUT_OF_COHORT_ENDPOINT",
-                                "string_id_a": interaction.string_id_a,
-                                "string_id_b": interaction.string_id_b,
-                                "combined_score": interaction.combined_score,
-                                "string_release": release,
-                            })
+                            _jsonl_write(
+                                rejected,
+                                {
+                                    "reason_code": "OUT_OF_COHORT_ENDPOINT",
+                                    "string_id_a": interaction.string_id_a,
+                                    "string_id_b": interaction.string_id_b,
+                                    "combined_score": interaction.combined_score,
+                                    "string_release": release,
+                                },
+                            )
                         continue
                     if left == right:
                         edge_counts["self_loops"] += 1
-                        _jsonl_write(rejected, {
-                            "reason_code": "SELF_INTERACTION",
-                            "string_id_a": interaction.string_id_a,
-                            "string_id_b": interaction.string_id_b,
-                            "protein_id": left,
-                            "string_release": release,
-                        })
+                        _jsonl_write(
+                            rejected,
+                            {
+                                "reason_code": "SELF_INTERACTION",
+                                "string_id_a": interaction.string_id_a,
+                                "string_id_b": interaction.string_id_b,
+                                "protein_id": left,
+                                "string_release": release,
+                            },
+                        )
                         continue
                     edge_key = canonical_edge_key(
                         release, taxon_id, interaction.string_id_a, interaction.string_id_b
@@ -426,18 +435,23 @@ def run_string_crawl(
                     if previous is not None:
                         edge_counts["duplicate_observations"] += 1
                         if previous != (
-                            interaction.combined_score, dict(interaction.evidence_scores)
+                            interaction.combined_score,
+                            dict(interaction.evidence_scores),
                         ):
                             edge_counts["conflicting_duplicate_observations"] += 1
-                            _jsonl_write(rejected, {
-                                "reason_code": "CONFLICTING_DUPLICATE_OBSERVATION",
-                                "edge_key": edge_key,
-                                "string_id_a": interaction.string_id_a,
-                                "string_id_b": interaction.string_id_b,
-                            })
+                            _jsonl_write(
+                                rejected,
+                                {
+                                    "reason_code": "CONFLICTING_DUPLICATE_OBSERVATION",
+                                    "edge_key": edge_key,
+                                    "string_id_a": interaction.string_id_a,
+                                    "string_id_b": interaction.string_id_b,
+                                },
+                            )
                         continue
                     seen_edges[edge_key] = (
-                        interaction.combined_score, dict(interaction.evidence_scores)
+                        interaction.combined_score,
+                        dict(interaction.evidence_scores),
                     )
                     edge_counts["unique_mapped_interactions"] += 1
                     if interaction.combined_score < confidence_threshold:
@@ -450,23 +464,26 @@ def run_string_crawl(
                             (interaction.string_id_b, right),
                         )
                     )
-                    _jsonl_write(accepted, {
-                        "schema_version": SCHEMA_VERSION,
-                        "taxon_id": taxon_id,
-                        "protein_id_a": first[1],
-                        "protein_id_b": second[1],
-                        "string_id_a": first[0],
-                        "string_id_b": second[0],
-                        "uniprot_accession_a": accession_by_string[first[0]],
-                        "uniprot_accession_b": accession_by_string[second[0]],
-                        "combined_score": interaction.combined_score,
-                        "evidence_scores": dict(interaction.evidence_scores),
-                        "score_scale": "0..1000",
-                        "string_release": release,
-                        "dataset_run_id": str(run.dataset_run_id),
-                        "source_edge_key": edge_key,
-                        "source_file_sha256": links_download.sha256,
-                    })
+                    _jsonl_write(
+                        accepted,
+                        {
+                            "schema_version": SCHEMA_VERSION,
+                            "taxon_id": taxon_id,
+                            "protein_id_a": first[1],
+                            "protein_id_b": second[1],
+                            "string_id_a": first[0],
+                            "string_id_b": second[0],
+                            "uniprot_accession_a": accession_by_string[first[0]],
+                            "uniprot_accession_b": accession_by_string[second[0]],
+                            "combined_score": interaction.combined_score,
+                            "evidence_scores": dict(interaction.evidence_scores),
+                            "score_scale": "0..1000",
+                            "string_release": release,
+                            "dataset_run_id": str(run.dataset_run_id),
+                            "source_edge_key": edge_key,
+                            "source_file_sha256": links_download.sha256,
+                        },
+                    )
 
             quality = {
                 "schema_version": SCHEMA_VERSION,
@@ -496,28 +513,38 @@ def run_string_crawl(
             }
             quality_path = root / "quality-report.json"
             quality_path.write_text(
-                json.dumps(
-                    quality, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-                )
+                json.dumps(quality, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
                 + "\n",
                 encoding="utf-8",
             )
 
             output_files: list[tuple[str, Path, str, str, ManifestStatus]] = [
                 (
-                    "crosswalk", crosswalk_path, "application/x-ndjson", "jsonl",
+                    "crosswalk",
+                    crosswalk_path,
+                    "application/x-ndjson",
+                    "jsonl",
                     ManifestStatus.VALIDATED,
                 ),
                 (
-                    "validated-interactions", validated_path, "application/x-ndjson", "jsonl",
+                    "validated-interactions",
+                    validated_path,
+                    "application/x-ndjson",
+                    "jsonl",
                     ManifestStatus.VALIDATED,
                 ),
                 (
-                    "rejected-interactions", rejected_path, "application/x-ndjson", "jsonl",
+                    "rejected-interactions",
+                    rejected_path,
+                    "application/x-ndjson",
+                    "jsonl",
                     ManifestStatus.REJECTED,
                 ),
                 (
-                    "quality-report", quality_path, "application/json", "json",
+                    "quality-report",
+                    quality_path,
+                    "application/json",
+                    "json",
                     ManifestStatus.VALIDATED,
                 ),
             ]
