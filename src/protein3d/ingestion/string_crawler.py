@@ -179,6 +179,7 @@ def _record_artifact_manifest(
     uri: str,
     checksum: str,
     size_bytes: int,
+    content_type: str,
     status: ManifestStatus,
     release: str,
     retrieved_at: str,
@@ -197,7 +198,7 @@ def _record_artifact_manifest(
             "checksum": checksum,
             "checksum_algorithm": "sha256",
             "size_bytes": size_bytes,
-            "content_type": "application/octet-stream",
+            "content_type": content_type,
             "reason_codes": (
                 ["contains_rejected_records"] if status == ManifestStatus.REJECTED else []
             ),
@@ -364,6 +365,7 @@ def run_string_crawl(
                     uri=uri,
                     checksum=checksum,
                     size_bytes=size,
+                    content_type="application/gzip",
                     status=ManifestStatus.RAW,
                     release=release,
                     retrieved_at=retrieved_at,
@@ -548,6 +550,7 @@ def run_string_crawl(
                     uri=uri,
                     checksum=checksum,
                     size_bytes=size,
+                    content_type=content_type,
                     status=status,
                     release=release,
                     retrieved_at=retrieved_at,
