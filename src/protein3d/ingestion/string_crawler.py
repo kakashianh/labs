@@ -526,7 +526,8 @@ def run_string_crawl(
                     continue
                 object_key = (
                     f"validated/{STRING_SOURCE}/version={release}/"
-                    f"{name}-{integrity.checksum}.{'jsonl' if artifact_format == 'jsonl' else 'json'}"
+                    f"{name}-{integrity.checksum}."
+                    f"{'jsonl' if artifact_format == 'jsonl' else 'json'}"
                 )
                 uri, checksum, size = _upload_artifact(
                     session,
