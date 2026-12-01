@@ -334,6 +334,7 @@ def run_string_crawl(
             manifest_path.write_text("", encoding="utf-8")
             manifest_stream = manifest_path.open("a", encoding="utf-8")
             raw_objects: list[dict[str, Any]] = []
+            download_results: dict[str, DownloadResult] = {}
             resource_checkpoints = dict(run.provenance.get("resource_checkpoints", {}))
             resource_specs = (
                 ("9606.protein.aliases", "protein.aliases", aliases_path),
@@ -381,6 +382,7 @@ def run_string_crawl(
                         timeout_seconds=timeout,
                         max_retries=retries,
                     )
+                download_results[resource] = result
 
                 if (
                     checkpoint.get("status") == "completed"
@@ -453,6 +455,7 @@ def run_string_crawl(
                         "checkpoint_status": "completed",
                     },
                 )
+            links_download = download_results["protein.links.detailed"]
 
             crosswalk_rows, string_to_protein, mapping_counts = build_crosswalk(
                 cohort, iter_uniprot_aliases(aliases_path, taxon_id)
