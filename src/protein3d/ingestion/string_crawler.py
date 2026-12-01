@@ -712,6 +712,8 @@ def run_string_crawl(
             "mapping": mapping_counts,
             "artifacts": {
                 **output_uris,
+                "validated_dataset_uri": output_uris.get("validated-interactions"),
+                "quality_report_uri": output_uris["quality-report"],
                 "manifest_uri": manifest_uri,
                 "raw_source_files": raw_objects,
             },
