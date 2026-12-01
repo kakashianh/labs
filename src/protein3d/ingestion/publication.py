@@ -8,7 +8,7 @@ import re
 import tempfile
 import uuid
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime, date
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
