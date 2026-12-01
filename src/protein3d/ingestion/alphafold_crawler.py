@@ -439,5 +439,5 @@ def run_configured_crawl(
 
 
 def _write_manifest(manifest: Any, record: dict[str, Any]) -> None:
-    manifest.write(json.dumps(record, sort_keys=True) + "\n")
-    manifest.flush()
+    """Write legacy-compatible AlphaFold records through the shared PP-16 writer."""
+    write_jsonl_record(manifest, record)
