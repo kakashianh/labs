@@ -114,7 +114,7 @@ def _canonical_jsonl(records: Sequence[Mapping[str, Any]]) -> bytes:
         )
         for record in records
     ]
-    return ("\\n".join(lines) + "\\n" if lines else "").encode("utf-8")
+    return ("\n".join(lines) + "\n" if lines else "").encode("utf-8")
 
 
 def _safe_segment(value: str) -> str:
