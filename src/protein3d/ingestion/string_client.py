@@ -161,9 +161,6 @@ def download_file(
     )
 
 
-
-
-
 def _iter_tsv(path: Path) -> Iterator[list[str]]:
     with gzip.open(path, "rt", encoding="utf-8", newline="") as source:
         for line_number, line in enumerate(source, start=1):
