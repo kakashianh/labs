@@ -96,6 +96,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="JSONL cohort manifest output path (default: data/manifests with UTC timestamp)",
     )
 
+    resolve = commands.add_parser(
+        "uniprot-resolve",
+        help="resolve original cohort accessions through authoritative UniProt ID Mapping",
+    )
+    resolve.add_argument("--sample-limit", type=int, default=None)
+    go = commands.add_parser(
+        "uniprot-go",
+        help="retrieve and persist evidence-bearing UniProt GO annotations",
+    )
+    go.add_argument("--sample-limit", type=int, default=None)
+
     crawl.add_argument(
         "--manifest",
         type=Path,
@@ -121,6 +132,10 @@ def main() -> int:
         return _run_uniprot_bootstrap(
             args.sample_limit, args.all, args.proteome, args.taxonomy_id, args.manifest
         )
+    if args.command == "uniprot-resolve":
+        return _run_uniprot_resolve(args.sample_limit)
+    if args.command == "uniprot-go":
+        return _run_uniprot_go(args.sample_limit)
     return 0
 
 
@@ -292,6 +307,52 @@ def _run_string_crawl(
             f"quality_uri={summary.quality_report_uri}"
         )
         return 0
+    finally:
+        engine.dispose()
+
+
+def _run_uniprot_resolve(sample_limit: int | None) -> int:
+    from protein3d.ingestion.uniprot_resolution import run_accession_resolution
+    from protein3d.metadata.database import build_engine, build_session_factory, session_scope
+
+    settings = get_settings()
+    engine = build_engine(settings)
+    factory = build_session_factory(engine)
+    try:
+        with session_scope(factory) as session:
+            summary = run_accession_resolution(session, settings, sample_limit=sample_limit)
+        print(
+            "UniProt accession resolution finished: "
+            f"input={summary.input_count}, resolved={summary.resolved}, "
+            f"unchanged={summary.unchanged}, ambiguous={summary.ambiguous}, "
+            f"unresolved={summary.unresolved}, inserted={summary.mapping_rows_inserted}, "
+            f"updated={summary.mapping_rows_updated}, cache_hits={summary.cache_hits}, "
+            f"source_version={summary.source_version}"
+        )
+        return 0 if summary.ambiguous == 0 and summary.unresolved == 0 else 2
+    finally:
+        engine.dispose()
+
+
+def _run_uniprot_go(sample_limit: int | None) -> int:
+    from protein3d.ingestion.uniprot_go import run_go_annotation_ingestion
+    from protein3d.metadata.database import build_engine, build_session_factory, session_scope
+
+    settings = get_settings()
+    engine = build_engine(settings)
+    factory = build_session_factory(engine)
+    try:
+        with session_scope(factory) as session:
+            summary = run_go_annotation_ingestion(session, settings, sample_limit=sample_limit)
+        print(
+            "UniProt GO ingestion finished: "
+            f"proteins={summary.proteins_retrieved}/{summary.proteins_requested}, "
+            f"annotations_seen={summary.annotations_seen}, "
+            f"inserted={summary.annotations_inserted}, "
+            f"unchanged={summary.annotations_unchanged}, failed={summary.proteins_failed}, "
+            f"source_version={summary.source_version}"
+        )
+        return 1 if summary.proteins_failed else 0
     finally:
         engine.dispose()
 

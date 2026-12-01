@@ -146,6 +146,22 @@ uv run --locked protein3d uniprot-bootstrap --all
 
 See [UniProt bootstrap operations](docs/ingestion/uniprot-bootstrap.md) for configuration, provenance, validation queries, and resume behavior. PP-13 requires at least one resolved human UniProt mapping and fails preflight when the cohort is empty.
 
+### UniProt accession lifecycle resolution and GO annotations (PP-15)
+
+After bootstrapping the original cohort, resolve secondary accessions against the official UniProt ID Mapping service before STRING ingestion:
+
+```bash
+# Bounded sample first; omit --sample-limit to resolve the full cohort
+uv run --locked protein3d uniprot-resolve --sample-limit 10
+
+# Retrieve molecular function, biological process, and cellular component GO annotations
+uv run --locked protein3d uniprot-go --sample-limit 10
+```
+
+PP-15 preserves the original cohort accession and `protein_id` UUID. Verified canonical accessions are stored as versioned observations in the existing `protein_id_mappings` table and are used by PP-14 for exact STRING `UniProt_AC` matching. Ambiguous, many-to-one, taxonomy-mismatched, and unresolved accessions are not automatically promoted. GO evidence codes and source properties are retained in `go_annotations`.
+
+Apply the PP-15 schema migration with `uv run alembic upgrade head`. Review resolver counts and reconcile each cohort member before rerunning `string-crawl`; a successful command alone does not constitute PP-14 live acceptance.
+
 
 ### mmCIF parsing and verified chain associations (PP-21)
 

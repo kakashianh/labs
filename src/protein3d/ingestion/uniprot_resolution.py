@@ -1,0 +1,495 @@
+# ruff: noqa: I001
+"""Authoritative UniProt accession lifecycle resolution (PP-15).
+
+The resolver only accepts one-to-one UniProtKB redirects to a current entry in the
+requested taxonomy. It never infers identity from gene names or STRING aliases.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import time
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from protein3d.config import Settings
+from protein3d.metadata.models import Protein, ProteinIdMapping
+
+
+MAX_IDS_PER_JOB = 100_000
+SOURCE = "uniprot_secondary"
+FROM_DATABASE = "UniProtKB_AC-ID"
+TO_DATABASE = "UniProtKB"
+
+
+class UniProtMappingError(RuntimeError):
+    """ID Mapping API or response-contract failure."""
+
+
+@dataclass(frozen=True, slots=True)
+class AccessionResolution:
+    original_accession: str
+    canonical_accession: str | None
+    status: str
+    reason: str
+    candidates: tuple[str, ...]
+    taxonomy_id: int
+    source_version: str
+    retrieved_at: str
+
+
+@dataclass(frozen=True, slots=True)
+class ResolutionSummary:
+    input_count: int
+    resolved: int
+    unchanged: int
+    ambiguous: int
+    unresolved: int
+    mapping_rows_inserted: int
+    mapping_rows_updated: int
+    cache_hits: int
+    source_version: str
+
+
+def _request_json(
+    url: str, *, data: bytes | None, timeout: float, retries: int
+) -> tuple[Any, dict[str, str]]:
+    last_error: Exception | None = None
+    for attempt in range(retries + 1):
+        request = Request(
+            url,
+            data=data,
+            headers={
+                "Accept": "application/json",
+                "Content-Type": (
+                    "application/x-www-form-urlencoded" if data is not None else "application/json"
+                ),
+                "User-Agent": "protein3d-ppi/0.1 (+https://github.com/kakashianh/labs)",
+            },
+            method="POST" if data is not None else "GET",
+        )
+        try:
+            with urlopen(request, timeout=timeout) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+                headers = {key.lower(): value for key, value in response.headers.items()}
+                return payload, headers
+        except HTTPError as exc:
+            if exc.code not in (429, 500, 502, 503, 504) or attempt >= retries:
+                raise UniProtMappingError(f"UniProt ID Mapping HTTP {exc.code}") from exc
+            retry_after = exc.headers.get("Retry-After")
+            delay = (
+                min(float(retry_after), 60.0)
+                if retry_after and retry_after.isdigit()
+                else min(2**attempt, 30)
+            )
+            time.sleep(delay)
+            last_error = exc
+        except (URLError, TimeoutError, json.JSONDecodeError) as exc:
+            if attempt >= retries:
+                raise UniProtMappingError(
+                    "UniProt ID Mapping request failed after retries"
+                ) from exc
+            time.sleep(min(2**attempt, 30))
+            last_error = exc
+    raise UniProtMappingError("UniProt ID Mapping request exhausted retries") from last_error
+
+
+class UniProtIdMappingClient:
+    """Submit, poll, and retrieve bounded UniProt ID Mapping jobs."""
+
+    def __init__(
+        self,
+        base_url: str = "https://rest.uniprot.org",
+        *,
+        timeout_seconds: float = 30.0,
+        max_retries: int = 3,
+        poll_interval_seconds: float = 3.0,
+        max_polls: int = 120,
+    ) -> None:
+        if timeout_seconds <= 0 or max_retries < 0 or poll_interval_seconds < 0 or max_polls < 1:
+            raise ValueError("Invalid UniProt ID Mapping client limits")
+        if not base_url.startswith("https://"):
+            raise ValueError("UniProt API must use HTTPS")
+        self.base_url = base_url.rstrip("/")
+        self.timeout = timeout_seconds
+        self.retries = max_retries
+        self.poll_interval = poll_interval_seconds
+        self.max_polls = max_polls
+
+    def map_accessions(
+        self, accessions: list[str]
+    ) -> tuple[dict[str, list[dict[str, Any]]], set[str], str]:
+        unique = sorted(set(accessions))
+        if not unique:
+            return {}, set(), "unknown"
+        if len(unique) > MAX_IDS_PER_JOB:
+            raise ValueError(f"UniProt ID Mapping accepts at most {MAX_IDS_PER_JOB} IDs per job")
+        if any(not re.fullmatch(r"[A-Z0-9]{6,10}", item) for item in unique):
+            raise ValueError(
+                "Only canonical UniProt accession syntax is accepted; isoforms are excluded"
+            )
+        payload, _ = _request_json(
+            f"{self.base_url}/idmapping/run",
+            data=urlencode(
+                {"from": FROM_DATABASE, "to": TO_DATABASE, "ids": ",".join(unique)}
+            ).encode(),
+            timeout=self.timeout,
+            retries=self.retries,
+        )
+        job_id = payload.get("jobId") if isinstance(payload, dict) else None
+        if not isinstance(job_id, str) or not job_id:
+            raise UniProtMappingError("UniProt ID Mapping submit response has no jobId")
+        status_payload: Any = None
+        for poll in range(self.max_polls):
+            status_payload, _ = _request_json(
+                f"{self.base_url}/idmapping/status/{job_id}",
+                data=None,
+                timeout=self.timeout,
+                retries=self.retries,
+            )
+            if not isinstance(status_payload, dict):
+                raise UniProtMappingError("Invalid UniProt ID Mapping status response")
+            state = status_payload.get("jobStatus")
+            if state == "FINISHED" or "results" in status_payload or "failedIds" in status_payload:
+                break
+            if state in {"ERROR", "FAILED"}:
+                raise UniProtMappingError(f"UniProt ID Mapping job failed: {status_payload}")
+            if poll + 1 < self.max_polls:
+                time.sleep(self.poll_interval)
+        else:
+            raise UniProtMappingError(f"UniProt ID Mapping job {job_id} did not finish in time")
+
+        results_query = urlencode({"format": "json", "size": "500"})
+        results_url = f"{self.base_url}/idmapping/results/{job_id}?{results_query}"
+        results: list[dict[str, Any]] = []
+        visited: set[str] = set()
+        headers: dict[str, str] = {}
+        while results_url:
+            if results_url in visited:
+                raise UniProtMappingError("UniProt ID Mapping returned repeated pagination URL")
+            visited.add(results_url)
+            page, headers = _request_json(
+                results_url, data=None, timeout=self.timeout, retries=self.retries
+            )
+            if not isinstance(page, dict) or not isinstance(page.get("results", []), list):
+                raise UniProtMappingError("Invalid UniProt ID Mapping results payload")
+            results.extend(item for item in page.get("results", []) if isinstance(item, dict))
+            link = headers.get("link", "")
+            match = re.search(r'<([^>]+)>;\s*rel="next"', link)
+            results_url = match.group(1) if match else ""
+        grouped: dict[str, list[dict[str, Any]]] = {}
+        for item in results:
+            source_id = item.get("from")
+            target = item.get("to")
+            if isinstance(source_id, str) and isinstance(target, dict):
+                grouped.setdefault(source_id, []).append(target)
+        failed = status_payload.get("failedIds", [])
+        failed_ids = (
+            {value for value in failed if isinstance(value, str)}
+            if isinstance(failed, list)
+            else set()
+        )
+        release = headers.get("x-uniprot-release") or "api-unversioned"
+        return grouped, failed_ids, release
+
+
+def classify_resolution(
+    original: str,
+    targets: list[dict[str, Any]],
+    *,
+    taxonomy_id: int,
+    source_version: str,
+    retrieved_at: str,
+) -> AccessionResolution:
+    """Apply strict cardinality and target organism policy to one source accession."""
+    candidates: set[str] = set()
+    invalid_taxonomy = False
+    for target in targets:
+        accession = target.get("primaryAccession") or target.get("uniProtkbId") or target.get("id")
+        if not isinstance(accession, str) or not re.fullmatch(r"[A-Z0-9]{6,10}", accession):
+            continue
+        organism = target.get("organism")
+        taxon = organism.get("taxonId") if isinstance(organism, dict) else None
+        if taxon is not None and taxon != taxonomy_id:
+            invalid_taxonomy = True
+            continue
+        if taxon is None:
+            # Do not accept a mapping whose target response cannot establish taxonomy.
+            continue
+        candidates.add(accession)
+    ordered = tuple(sorted(candidates))
+    if len(ordered) == 1:
+        canonical = ordered[0]
+        return AccessionResolution(
+            original,
+            canonical,
+            "resolved" if canonical == original else "merged",
+            (
+                "current_primary_accession"
+                if canonical == original
+                else "single_current_replacement"
+            ),
+            ordered,
+            taxonomy_id,
+            source_version,
+            retrieved_at,
+        )
+    if len(ordered) > 1:
+        return AccessionResolution(
+            original,
+            None,
+            "ambiguous",
+            "multiple_current_candidates",
+            ordered,
+            taxonomy_id,
+            source_version,
+            retrieved_at,
+        )
+    return AccessionResolution(
+        original,
+        None,
+        "unresolved",
+        (
+            "target_taxonomy_mismatch"
+            if invalid_taxonomy
+            else "unmapped_or_deleted_without_verified_replacement"
+        ),
+        (),
+        taxonomy_id,
+        source_version,
+        retrieved_at,
+    )
+
+
+def _cache_path(cache_dir: Path, accessions: list[str]) -> Path:
+    # Daily snapshots keep same-day retries deterministic while allowing a new
+    # source observation on a later day when the API has no published release ID.
+    key_material = "uniprot-idmapping-api-v1\n" + datetime.now(UTC).date().isoformat()
+    key_material += "\n" + "\n".join(sorted(set(accessions)))
+    key = hashlib.sha256(key_material.encode()).hexdigest()
+    return cache_dir / f"{key}.json"
+
+
+def run_accession_resolution(
+    session: Session,
+    settings: Settings,
+    *,
+    cache_dir: Path = Path("data/cache/uniprot-idmapping"),
+    sample_limit: int | None = None,
+    client: UniProtIdMappingClient | None = None,
+) -> ResolutionSummary:
+    """Resolve original PP-12A accessions without changing their UUID or source mapping."""
+    if sample_limit is not None and sample_limit < 1:
+        raise ValueError("sample_limit must be positive")
+    rows = session.execute(
+        select(ProteinIdMapping, Protein)
+        .join(Protein, Protein.protein_id == ProteinIdMapping.protein_id)
+        .where(
+            ProteinIdMapping.source == "uniprot",
+            ProteinIdMapping.mapping_status == "resolved",
+            Protein.organism_id == str(settings.uniprot_taxonomy_id),
+        )
+        .order_by(ProteinIdMapping.source_id)
+    ).all()
+    originals: dict[str, Protein] = {}
+    for mapping, protein in rows:
+        previous = originals.get(mapping.source_id)
+        if previous is not None and previous.protein_id != protein.protein_id:
+            raise UniProtMappingError(
+                f"Original UniProt accession {mapping.source_id} is linked "
+                "to multiple protein UUIDs"
+            )
+        originals[mapping.source_id] = protein
+    accessions = sorted(originals)
+    if sample_limit is not None:
+        accessions = accessions[:sample_limit]
+    if not accessions:
+        raise RuntimeError("No resolved UniProt source mappings found for the configured cohort")
+
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    path = _cache_path(cache_dir, accessions)
+    cache_hits = 0
+    if path.exists():
+        cached = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(cached, dict) and cached.get("accessions") == accessions:
+            payload = cached
+            cache_hits = len(accessions)
+        else:
+            payload = {}
+    else:
+        payload = {}
+    if not payload:
+        api = client or UniProtIdMappingClient(
+            settings.uniprot_api_base_url,
+            timeout_seconds=settings.external_request_timeout_seconds,
+            max_retries=settings.external_max_retries,
+        )
+        grouped, _failed, source_version = api.map_accessions(accessions)
+        retrieved_at = datetime.now(UTC).isoformat()
+        if source_version == "api-unversioned":
+            source_version = f"api-snapshot:{retrieved_at[:10]}"
+        payload = {
+            "accessions": accessions,
+            "source_version": source_version,
+            "retrieved_at": retrieved_at,
+            "results": grouped,
+        }
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
+        temporary.replace(path)
+    source_version = str(payload.get("source_version", "api-unversioned"))
+    retrieved_at = str(payload.get("retrieved_at", datetime.now(UTC).isoformat()))
+    grouped_raw = payload.get("results", {})
+    grouped = grouped_raw if isinstance(grouped_raw, dict) else {}
+    prepared: list[tuple[str, Protein, AccessionResolution, str | None, list[dict[str, Any]]]] = []
+    canonical_owners: dict[str, set[str]] = {}
+    for original in accessions:
+        raw_targets = grouped.get(original, [])
+        targets = (
+            [item for item in raw_targets if isinstance(item, dict)]
+            if isinstance(raw_targets, list)
+            else []
+        )
+        resolution = classify_resolution(
+            original,
+            targets,
+            taxonomy_id=settings.uniprot_taxonomy_id,
+            source_version=source_version,
+            retrieved_at=retrieved_at,
+        )
+        protein = originals[original]
+        canonical = resolution.canonical_accession
+        if canonical is not None:
+            candidates = session.scalars(
+                select(Protein).where(Protein.canonical_accession == canonical)
+            ).all()
+            if len(candidates) > 1 or (
+                len(candidates) == 1 and candidates[0].protein_id != protein.protein_id
+            ):
+                resolution = AccessionResolution(
+                    original,
+                    None,
+                    "ambiguous",
+                    "canonical_accession_conflicts_with_another_cohort_protein",
+                    (canonical,),
+                    settings.uniprot_taxonomy_id,
+                    source_version,
+                    retrieved_at,
+                )
+                canonical = None
+            else:
+                canonical_owners.setdefault(canonical, set()).add(original)
+        prepared.append((original, protein, resolution, canonical, targets))
+
+    # A many-to-one redirect inside the cohort is not accepted automatically.
+    prepared = [
+        (
+            original,
+            protein,
+            AccessionResolution(
+                original,
+                None,
+                "ambiguous",
+                "multiple_original_accessions_share_canonical_target",
+                (canonical,) if canonical else (),
+                settings.uniprot_taxonomy_id,
+                source_version,
+                retrieved_at,
+            )
+            if canonical is not None and len(canonical_owners.get(canonical, set())) > 1
+            else resolution,
+            (
+                None
+                if canonical is not None and len(canonical_owners.get(canonical, set())) > 1
+                else canonical
+            ),
+            targets,
+        )
+        for original, protein, resolution, canonical, targets in prepared
+    ]
+
+    counters = {"resolved": 0, "unchanged": 0, "ambiguous": 0, "unresolved": 0}
+    inserted = updated = 0
+    for original, protein, resolution, canonical, targets in prepared:
+        row = session.scalar(
+            select(ProteinIdMapping).where(
+                ProteinIdMapping.source == SOURCE,
+                ProteinIdMapping.source_id == original,
+                ProteinIdMapping.source_version == source_version,
+            )
+        )
+        evidence = json.dumps(
+            {
+                "authority": "UniProt ID Mapping",
+                "job_policy": "one_to_one_current_primary_same_taxonomy",
+                "reason": resolution.reason,
+                "candidates": list(resolution.candidates),
+                "candidate_records": targets,
+                "reviewed_policy": (
+                    "accept current reviewed and unreviewed UniProtKB entries; "
+                    "preserve entryType evidence"
+                ),
+                "retrieved_at": retrieved_at,
+                "taxonomy_id": settings.uniprot_taxonomy_id,
+            },
+            sort_keys=True,
+        )
+        resolved_protein_id = (
+            protein.protein_id
+            if canonical is not None and resolution.status in {"resolved", "merged"}
+            else None
+        )
+        if row is None:
+            session.add(
+                ProteinIdMapping(
+                    source=SOURCE,
+                    source_id=original,
+                    source_version=source_version,
+                    protein_id=resolved_protein_id,
+                    canonical_accession=canonical,
+                    mapping_status=resolution.status,
+                    mapping_evidence=evidence,
+                )
+            )
+            inserted += 1
+        elif (
+            row.protein_id != resolved_protein_id
+            or row.canonical_accession != canonical
+            or row.mapping_status != resolution.status
+            or row.mapping_evidence != evidence
+        ):
+            row.protein_id = resolved_protein_id
+            row.canonical_accession = canonical
+            row.mapping_status = resolution.status
+            row.mapping_evidence = evidence
+            updated += 1
+        if resolution.status == "merged":
+            counters["resolved"] += 1
+        elif resolution.status == "resolved":
+            counters["unchanged"] += 1
+        elif resolution.status == "ambiguous":
+            counters["ambiguous"] += 1
+        else:
+            counters["unresolved"] += 1
+    session.flush()
+    return ResolutionSummary(
+        input_count=len(accessions),
+        resolved=counters["resolved"],
+        unchanged=counters["unchanged"],
+        ambiguous=counters["ambiguous"],
+        unresolved=counters["unresolved"],
+        mapping_rows_inserted=inserted,
+        mapping_rows_updated=updated,
+        cache_hits=cache_hits,
+        source_version=source_version,
+    )
