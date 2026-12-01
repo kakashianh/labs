@@ -154,7 +154,7 @@ def _upsert_artifact(
         session.add(artifact)
     else:
         if artifact.checksum not in (None, checksum):
-            raise RuntimeError(f"Immutable artifact URI already exists with another checksum: {uri}")
+            raise RuntimeError(\n                f"Immutable artifact URI already exists with another checksum: {uri}"\n            )
         artifact.dataset_run_id = dataset_run_id
         artifact.size_bytes = size_bytes
         artifact.checksum = checksum
@@ -273,7 +273,7 @@ def publish_validated_batch(
     dataset_run.status = "completed"
     dataset_run.finished_at = now
     job = session.scalar(
-        select(Job).where(Job.dataset_run_id == dataset_run.dataset_run_id).order_by(Job.created_at.desc())
+        select(Job)\n        .where(Job.dataset_run_id == dataset_run.dataset_run_id)\n        .order_by(Job.created_at.desc())
     )
     if job is not None:
         job.status = "succeeded"
