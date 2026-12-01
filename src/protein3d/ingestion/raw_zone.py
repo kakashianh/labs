@@ -22,7 +22,7 @@ class FileIntegrity:
 
 
 def _safe_segment(value: str, field: str) -> str:
-    if "/" in value or "\\\\" in value or value.strip() in {".", ".."}:
+    if "/" in value or "\\" in value or value.strip() in {".", ".."}:
         raise ValueError(f"{field} must not contain path separators or traversal segments")
     normalized = re.sub(r"[^A-Za-z0-9_.-]+", "_", value.strip())
     if not normalized or normalized in {".", ".."}:
