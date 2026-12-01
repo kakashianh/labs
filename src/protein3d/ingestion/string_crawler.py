@@ -30,7 +30,7 @@ from protein3d.ingestion.string_client import (
     iter_detailed_interactions,
     iter_uniprot_aliases,
 )
-from protein3d.metadata.models import Artifact, Protein, ProteinIdMapping
+from protein3d.metadata.models import Artifact, DatasetRun, Job, Protein, ProteinIdMapping
 from protein3d.metadata.storage import S3ArtifactStorage
 
 
@@ -198,7 +198,9 @@ def _record_artifact_manifest(
             "checksum_algorithm": "sha256",
             "size_bytes": size_bytes,
             "content_type": "application/octet-stream",
-            "reason_codes": ["contains_rejected_records"] if status == ManifestStatus.REJECTED else [],
+            "reason_codes": (
+                ["contains_rejected_records"] if status == ManifestStatus.REJECTED else []
+            ),
             "source_parameters": parameters,
             "metadata": metadata,
             "schema_version": "1.0",
@@ -421,7 +423,9 @@ def run_string_crawl(
                     previous = seen_edges.get(edge_key)
                     if previous is not None:
                         counts["duplicate_observations"] += 1
-                        if previous != (interaction.combined_score, dict(interaction.evidence_scores)):
+                        if previous != (
+                            interaction.combined_score, dict(interaction.evidence_scores)
+                        ):
                             counts["conflicting_duplicate_observations"] += 1
                             _jsonl_write(rejected, {
                                 "reason_code": "CONFLICTING_DUPLICATE_OBSERVATION",
@@ -483,22 +487,37 @@ def run_string_crawl(
                 "raw_source_files": raw_objects,
                 "retrieved_at": retrieved_at,
                 "known_limitations": [
-                    "STRING functional association network is not equivalent to direct physical binding.",
+                    "STRING functional association is not equivalent to direct physical binding.",
                     "Only exact, unique UniProt aliases are accepted; ambiguous aliases are excluded.",
-                    "Below-threshold and out-of-cohort observations remain available in immutable raw source files.",
+                    "Below-threshold and out-of-cohort observations remain in immutable raw files.",
                 ],
             }
             quality_path = root / "quality-report.json"
             quality_path.write_text(
-                json.dumps(quality, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n",
+                json.dumps(
+                    quality, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+                )
+                + "\n",
                 encoding="utf-8",
             )
 
             output_files: list[tuple[str, Path, str, str, ManifestStatus]] = [
-                ("crosswalk", crosswalk_path, "application/x-ndjson", "jsonl", ManifestStatus.VALIDATED),
-                ("validated-interactions", validated_path, "application/x-ndjson", "jsonl", ManifestStatus.VALIDATED),
-                ("rejected-interactions", rejected_path, "application/x-ndjson", "jsonl", ManifestStatus.REJECTED),
-                ("quality-report", quality_path, "application/json", "json", ManifestStatus.VALIDATED),
+                (
+                    "crosswalk", crosswalk_path, "application/x-ndjson", "jsonl",
+                    ManifestStatus.VALIDATED,
+                ),
+                (
+                    "validated-interactions", validated_path, "application/x-ndjson", "jsonl",
+                    ManifestStatus.VALIDATED,
+                ),
+                (
+                    "rejected-interactions", rejected_path, "application/x-ndjson", "jsonl",
+                    ManifestStatus.REJECTED,
+                ),
+                (
+                    "quality-report", quality_path, "application/json", "json",
+                    ManifestStatus.VALIDATED,
+                ),
             ]
             output_uris: dict[str, str] = {}
             for name, path, content_type, artifact_format, status in output_files:
