@@ -18,7 +18,6 @@ from protein3d.ingestion.string_client import (
 )
 from protein3d.ingestion.string_crawler import _register_edge_observation
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -169,7 +168,6 @@ def test_download_resumes_from_existing_partial_file(tmp_path: Path) -> None:
     assert captured["range"] == "bytes=4-"
     assert result.attempts == 1
     assert destination.read_bytes() == b"partial"
-
 
 
 def test_disk_backed_edge_index_deduplicates_and_detects_conflicts() -> None:
