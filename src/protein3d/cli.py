@@ -18,6 +18,22 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version="%(prog)s 0.1.0")
     commands = parser.add_subparsers(dest="command")
 
+    string_crawl = commands.add_parser(
+        "string-crawl",
+        help="ingest a pinned STRING human PPI release and publish the PP-12A induced subgraph",
+    )
+    string_crawl.add_argument("--release", default="12.5", help="explicit STRING release (default: 12.5)")
+    string_crawl.add_argument("--taxon-id", type=int, default=9606, help="NCBI taxonomy ID (PP-14: 9606)")
+    string_crawl.add_argument(
+        "--confidence-threshold", type=int, default=700, help="native STRING score threshold 0..1000"
+    )
+    string_crawl.add_argument(
+        "--sample-limit", type=int, default=None, help="limit the PP-12A cohort for a bounded smoke run"
+    )
+    string_crawl.add_argument(
+        "--manifest", type=Path, default=None, help="JSONL manifest output path"
+    )
+
     crawl = commands.add_parser(
         "alphafold-crawl",
         help="crawl a bounded cohort of AlphaFold DB structure predictions",
@@ -83,6 +99,10 @@ def main() -> int:
     """Run the selected domain command."""
     parser = build_parser()
     args = parser.parse_args()
+    if args.command == "string-crawl":
+        return _run_string_crawl(
+            args.release, args.taxon_id, args.confidence_threshold, args.sample_limit, args.manifest
+        )
     if args.command == "alphafold-crawl":
         return _run_alphafold_crawl(args.sample_limit, args.manifest)
     if args.command == "structure-parse":
@@ -221,3 +241,49 @@ def _run_structure_parse(limit: int, output_dir: Path, manifest: Path) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def _run_string_crawl(
+    release: str,
+    taxon_id: int,
+    confidence_threshold: int,
+    sample_limit: int | None,
+    manifest: Path | None,
+) -> int:
+    from protein3d.ingestion.string_crawler import run_string_crawl
+    from protein3d.metadata.database import build_engine, build_session_factory, session_scope
+
+    settings = get_settings()
+    manifest_path = manifest or Path("data/manifests") / (
+        f"string-{release}-human-{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.jsonl"
+    )
+    engine = build_engine(settings)
+    factory = build_session_factory(engine)
+    try:
+        with session_scope(factory) as session:
+            summary = run_string_crawl(
+                session,
+                settings,
+                manifest_path,
+                release=release,
+                taxon_id=taxon_id,
+                confidence_threshold=confidence_threshold,
+                sample_limit=sample_limit,
+            )
+        print(
+            "STRING crawl finished: "
+            f"release={summary.release}, taxon_id={summary.taxon_id}, "
+            f"cohort={summary.cohort_size}, mapped={summary.mapped_proteins}, "
+            f"unresolved={summary.unresolved_proteins}, ambiguous={summary.ambiguous_proteins}, "
+            f"source_rows={summary.source_rows}, unique_edges={summary.unique_mapped_interactions}, "
+            f"accepted={summary.accepted_interactions}, below_threshold={summary.below_threshold}, "
+            f"out_of_cohort={summary.out_of_cohort}, self_loops={summary.self_loops}, "
+            f"duplicates={summary.duplicate_observations}, "
+            f"dataset_run_id={summary.dataset_run_id}, job_id={summary.job_id}, "
+            f"manifest_uri={summary.manifest_uri}, "
+            f"validated_uri={summary.validated_dataset_uri}, "
+            f"quality_uri={summary.quality_report_uri}"
+        )
+        return 0
+    finally:
+        engine.dispose()
