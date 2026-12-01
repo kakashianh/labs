@@ -79,4 +79,13 @@ Run all crawlers through common validation and publish quality summaries.
 
 ## 8. Completion notes
 
-Record source versions, parameters, record counts, quality metrics, test commands/results, and deviations.\n\n### Implementation progress (2026-12-01)\n\n- Added shared JSONL manifest envelope/writer/parser (`schema_version=1.0`) with checksum, size, source parameters, status and reason-code validation. Legacy AlphaFold manifest fields remain compatible with PP-21 and now use the shared canonical JSONL writer.\n- Added content-addressed raw-zone key generation, streaming atomic local writes, SHA-256 verification, generic row validation, duplicate-key detection, and aggregate quality reports.\n- Added source-contract validators for structure metadata, PPI edges, protein ID mappings and GO annotations.\n- Added unit coverage for malformed manifests, field constraints, duplicates, rejected/quarantined rows, raw-key safety and atomic-write failure behavior; added MinIO integration coverage for raw object + manifest URI linkage.\n- Deliberately not migrated existing AlphaFold object keys because PP-21 consumes the established manifest/object-key contract. New source adapters must use the PP-16 raw-zone helper.\n- Remaining: generic database upsert/idempotency orchestration and publication of validated dataset/quality-report artifacts for PP-17. CI results are pending.
+Record source versions, parameters, record counts, quality metrics, test commands/results, and deviations.
+
+### Implementation progress (2026-12-01)
+
+- Added shared JSONL manifest envelope/writer/parser (`schema_version=1.0`) with checksum, size, source parameters, status and reason-code validation. Legacy AlphaFold manifest fields remain compatible with PP-21 and now use the shared canonical JSONL writer.
+- Added content-addressed raw-zone key generation, streaming atomic local writes, SHA-256 verification, generic row validation, duplicate-key detection, and aggregate quality reports.
+- Added source-contract validators for structure metadata, PPI edges, protein ID mappings and GO annotations.
+- Added unit coverage for malformed manifests, field constraints, duplicates, rejected/quarantined rows, raw-key safety and atomic-write failure behavior; added MinIO integration coverage for raw object + manifest URI linkage.
+- Deliberately not migrated existing AlphaFold object keys because PP-21 consumes the established manifest/object-key contract. New source adapters must use the PP-16 raw-zone helper.
+- Remaining: generic database upsert/idempotency orchestration and publication of validated dataset/quality-report artifacts for PP-17. CI results are pending.
