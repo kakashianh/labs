@@ -8,6 +8,7 @@ import time
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -146,8 +147,6 @@ def download_file(
                         retry_after = float(value)
                     except ValueError:
                         try:
-                            from email.utils import parsedate_to_datetime
-
                             retry_date = parsedate_to_datetime(value)
                             retry_after = max(
                                 0.0, (retry_date - datetime.now(UTC)).total_seconds()
