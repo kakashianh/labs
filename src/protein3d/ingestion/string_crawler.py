@@ -589,7 +589,7 @@ def run_string_crawl(
                 "cohort_size": len(cohort),
                 "mapping": mapping_counts,
                 "mapping_coverage": mapping_counts["mapped"] / len(cohort),
-                "edge_counts": dict(edge_counts),
+                "counts": dict(edge_counts),
                 "confidence_bands": {
                     band: confidence_bands[band]
                     for band in ("0_399", "400_699", "700_899", "900_1000")
@@ -703,7 +703,7 @@ def run_string_crawl(
             **run.provenance,
             "retrieved_at": retrieved_at,
             "cohort_snapshot_sha256": cohort_digest,
-            "edge_counts": {
+            "counts": {
                 **dict(edge_counts),
                 "mapped_proteins": mapping_counts["mapped"],
                 "unresolved_proteins": mapping_counts["unresolved"],
