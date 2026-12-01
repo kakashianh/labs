@@ -165,6 +165,7 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                 checkpoints = failed_run.provenance["resource_checkpoints"]
                 assert checkpoints["protein.aliases"]["status"] == "completed"
                 assert "protein.links.detailed" not in checkpoints
+                (tmp_path / "data/cache/string/12.5/9606.protein.aliases.txt.gz").unlink()
 
                 summary = string_crawler.run_string_crawl(
                     session, settings, manifest_path, sample_limit=None
