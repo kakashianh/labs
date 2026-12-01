@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sqlite3
 import uuid
 from collections import Counter
 from dataclasses import dataclass
@@ -395,7 +396,12 @@ def run_string_crawl(
             validated_path = root / "validated-interactions.jsonl"
             rejected_path = root / "rejected-interactions.jsonl"
             edge_counts: Counter[str] = Counter()
-            seen_edges: dict[str, tuple[int, dict[str, int]]] = {}
+            confidence_bands: Counter[str] = Counter()
+            edge_index = sqlite3.connect(root / "edge-index.sqlite")
+            edge_index.execute(
+                "CREATE TABLE seen_edges (edge_key TEXT PRIMARY KEY, "
+                "combined_score INTEGER NOT NULL, evidence_json TEXT NOT NULL)"
+            )
             with (
                 validated_path.open("w", encoding="utf-8") as accepted,
                 rejected_path.open("w", encoding="utf-8") as rejected,
@@ -434,13 +440,16 @@ def run_string_crawl(
                     edge_key = canonical_edge_key(
                         release, taxon_id, interaction.string_id_a, interaction.string_id_b
                     )
-                    previous = seen_edges.get(edge_key)
+                    evidence_json = json.dumps(
+                        dict(interaction.evidence_scores), sort_keys=True, separators=(",", ":")
+                    )
+                    previous = edge_index.execute(
+                        "SELECT combined_score, evidence_json FROM seen_edges WHERE edge_key = ?",
+                        (edge_key,),
+                    ).fetchone()
                     if previous is not None:
                         edge_counts["duplicate_observations"] += 1
-                        if previous != (
-                            interaction.combined_score,
-                            dict(interaction.evidence_scores),
-                        ):
+                        if previous != (interaction.combined_score, evidence_json):
                             edge_counts["conflicting_duplicate_observations"] += 1
                             _jsonl_write(
                                 rejected,
@@ -452,11 +461,20 @@ def run_string_crawl(
                                 },
                             )
                         continue
-                    seen_edges[edge_key] = (
-                        interaction.combined_score,
-                        dict(interaction.evidence_scores),
+                    edge_index.execute(
+                        "INSERT INTO seen_edges(edge_key, combined_score, evidence_json) "
+                        "VALUES (?, ?, ?)",
+                        (edge_key, interaction.combined_score, evidence_json),
                     )
                     edge_counts["unique_mapped_interactions"] += 1
+                    if interaction.combined_score < 400:
+                        confidence_bands["0_399"] += 1
+                    elif interaction.combined_score < 700:
+                        confidence_bands["400_699"] += 1
+                    elif interaction.combined_score < 900:
+                        confidence_bands["700_899"] += 1
+                    else:
+                        confidence_bands["900_1000"] += 1
                     if interaction.combined_score < confidence_threshold:
                         edge_counts["below_threshold"] += 1
                         continue
@@ -488,6 +506,8 @@ def run_string_crawl(
                         },
                     )
 
+            edge_index.commit()
+            edge_index.close()
             quality = {
                 "schema_version": SCHEMA_VERSION,
                 "source": STRING_SOURCE,
@@ -500,10 +520,8 @@ def run_string_crawl(
                 "mapping_coverage": mapping_counts["mapped"] / len(cohort),
                 "edge_counts": dict(edge_counts),
                 "confidence_bands": {
-                    "0_399": sum(1 for score, _ in seen_edges.values() if score < 400),
-                    "400_699": sum(1 for score, _ in seen_edges.values() if 400 <= score < 700),
-                    "700_899": sum(1 for score, _ in seen_edges.values() if 700 <= score < 900),
-                    "900_1000": sum(1 for score, _ in seen_edges.values() if score >= 900),
+                    band: confidence_bands[band]
+                    for band in ("0_399", "400_699", "700_899", "900_1000")
                 },
                 "cohort_snapshot_sha256": cohort_digest,
                 "raw_source_files": raw_objects,
