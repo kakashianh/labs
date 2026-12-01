@@ -85,7 +85,7 @@ def test_atomic_write_does_not_replace_destination_on_failure(tmp_path: Path) ->
 
 
 @pytest.mark.unit
-def test_atomic_write_rejects_empty_content(tmp_path) -> None:
+def test_atomic_write_rejects_empty_content(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="cannot be empty"):
         atomic_write_chunks(tmp_path / "empty", [])
 
