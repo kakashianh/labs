@@ -114,7 +114,7 @@ def test_write_jsonl_record_requires_open_stream() -> None:
 
 
 @pytest.mark.unit
-def test_manifest_parser_reports_invalid_line_number(tmp_path) -> None:
+def test_manifest_parser_reports_invalid_line_number(tmp_path: Path) -> None:
     path = tmp_path / "broken.jsonl"
     path.write_text('{"ok":true}\nnot-json\n', encoding="utf-8")
     with pytest.raises(ValueError, match="line 2"):
