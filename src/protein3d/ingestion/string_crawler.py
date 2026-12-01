@@ -133,6 +133,13 @@ def _upload_artifact(
     stored_size = store.head_object(physical_key)
     if stored_size != integrity.size_bytes:
         raise RuntimeError(f"MinIO size verification failed for {physical_key}")
+    readback_path = path.with_suffix(path.suffix + ".readback")
+    try:
+        readback_size, readback_checksum = store.get_file(physical_key, readback_path)
+        if readback_size != integrity.size_bytes or readback_checksum != integrity.checksum:
+            raise RuntimeError(f"MinIO readback checksum verification failed for {physical_key}")
+    finally:
+        readback_path.unlink(missing_ok=True)
     uri = storage.uri_for(object_key)
     artifact = session.scalar(select(Artifact).where(Artifact.uri == uri))
     if artifact is None:
@@ -154,6 +161,9 @@ def _upload_artifact(
             raise RuntimeError(f"Immutable STRING artifact collision at {uri}")
         artifact.dataset_run_id = dataset_run_id
         artifact.job_id = job_id
+        artifact.storage_backend = "minio"
+        artifact.artifact_format = artifact_format
+        artifact.source_version = source_version
         artifact.size_bytes = integrity.size_bytes
         artifact.checksum = integrity.checksum
         artifact.checksum_algorithm = "sha256"
@@ -188,6 +198,7 @@ def _record_artifact_manifest(
             "checksum_algorithm": "sha256",
             "size_bytes": size_bytes,
             "content_type": "application/octet-stream",
+            "reason_codes": ["contains_rejected_records"] if status == ManifestStatus.REJECTED else [],
             "source_parameters": parameters,
             "metadata": metadata,
             "schema_version": "1.0",
@@ -281,7 +292,7 @@ def run_string_crawl(
         prefix=settings.object_storage_prefix,
     )
     retrieved_at = datetime.now(UTC).isoformat()
-    retrieved_on = date.today()
+    retrieved_on = datetime.now(UTC).date()
     timeout = timeout_seconds or settings.external_request_timeout_seconds
     retries = settings.external_max_retries if max_retries is None else max_retries
 
@@ -489,6 +500,8 @@ def run_string_crawl(
             output_uris: dict[str, str] = {}
             for name, path, content_type, artifact_format, status in output_files:
                 integrity = verify_file_integrity(path)
+                if integrity.size_bytes == 0:
+                    continue
                 object_key = (
                     f"validated/{STRING_SOURCE}/version={release}/"
                     f"{name}-{integrity.checksum}.{'jsonl' if artifact_format == 'jsonl' else 'json'}"
@@ -580,7 +593,7 @@ def run_string_crawl(
             self_loops=counts["self_loops"],
             duplicate_observations=counts["duplicate_observations"],
             manifest_uri=manifest_uri,
-            validated_dataset_uri=output_uris["validated-interactions"],
+            validated_dataset_uri=output_uris.get("validated-interactions"),
             quality_report_uri=output_uris["quality-report"],
         )
     except Exception as exc:
