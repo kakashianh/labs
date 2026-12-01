@@ -105,7 +105,12 @@ def download_file(
             if isinstance(exc, HTTPError) and exc.code not in {408, 425, 429, 500, 502, 503, 504}:
                 break
             if attempt < max_retries:
-                time.sleep(backoff_seconds * (2**attempt))
+                retry_after = (
+                    float(exc.headers.get("Retry-After", "0"))
+                    if isinstance(exc, HTTPError) and exc.headers is not None
+                    else 0.0
+                )
+                time.sleep(max(retry_after, backoff_seconds * (2**attempt)))
     raise StringSourceError(f"Could not download STRING source after {max_retries + 1} attempt(s): {last_error}")
 
 
