@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import gzip
+from pathlib import Path
+from urllib.request import Request
+from unittest.mock import patch
 
 import pytest
 
@@ -8,12 +11,13 @@ from protein3d.ingestion.string_client import (
     build_crosswalk,
     build_download_url,
     canonical_edge_key,
+    download_file,
     iter_detailed_interactions,
     iter_uniprot_aliases,
 )
 
 
-def _gzip_file(tmp_path, name: str, text: str):
+def _gzip_file(tmp_path: Path, name: str, text: str) -> Path:
     path = tmp_path / name
     with gzip.open(path, "wt", encoding="utf-8") as output:
         output.write(text)
@@ -30,7 +34,7 @@ def test_download_url_is_pinned_and_taxon_filtered() -> None:
         build_download_url(release="latest", resource="protein.aliases")
 
 
-def test_alias_parser_supports_taxon_prefixed_and_species_specific_rows(tmp_path) -> None:
+def test_alias_parser_supports_taxon_prefixed_and_species_specific_rows(tmp_path: Path) -> None:
     path = _gzip_file(
         tmp_path,
         "aliases.gz",
@@ -38,12 +42,10 @@ def test_alias_parser_supports_taxon_prefixed_and_species_specific_rows(tmp_path
         "9606.ENSP0001\\tP12345\\tUniProt_AC\\n"
         "9606.ENSP0002\\tGENE1\\tEnsembl_HGNC\\n",
     )
-    assert list(iter_uniprot_aliases(path)) == [
-        ("9606.ENSP0001", "P12345", "UniProt_AC")
-    ]
+    assert list(iter_uniprot_aliases(path)) == [("9606.ENSP0001", "P12345", "UniProt_AC")]
 
 
-def test_alias_parser_supports_four_column_global_format(tmp_path) -> None:
+def test_alias_parser_supports_four_column_global_format(tmp_path: Path) -> None:
     path = _gzip_file(
         tmp_path,
         "aliases.gz",
@@ -51,19 +53,19 @@ def test_alias_parser_supports_four_column_global_format(tmp_path) -> None:
         "9606\\tENSP0001\\tP12345\\tUniProt_AC\\n"
         "10090\\tENSMUSP1\\tQ99999\\tUniProt_AC\\n",
     )
-    assert list(iter_uniprot_aliases(path)) == [
-        ("9606.ENSP0001", "P12345", "UniProt_AC")
-    ]
+    assert list(iter_uniprot_aliases(path)) == [("9606.ENSP0001", "P12345", "UniProt_AC")]
 
 
 def test_crosswalk_rejects_many_to_one_and_one_to_many_aliases() -> None:
     cohort = {"P12345": "protein-a", "Q12345": "protein-b", "R12345": "protein-c"}
-    aliases = iter([
-        ("9606.ENSP1", "P12345", "UniProt_AC"),
-        ("9606.ENSP2", "P12345", "UniProt_AC"),
-        ("9606.ENSP3", "Q12345", "UniProt_AC"),
-        ("9606.ENSP3", "R12345", "UniProt_AC"),
-    ])
+    aliases = iter(
+        [
+            ("9606.ENSP1", "P12345", "UniProt_AC"),
+            ("9606.ENSP2", "P12345", "UniProt_AC"),
+            ("9606.ENSP3", "Q12345", "UniProt_AC"),
+            ("9606.ENSP3", "R12345", "UniProt_AC"),
+        ]
+    )
     rows, resolved, counts = build_crosswalk(cohort, aliases)
     assert resolved == {}
     assert counts == {"mapped": 0, "unresolved": 0, "ambiguous": 3}
@@ -73,17 +75,19 @@ def test_crosswalk_rejects_many_to_one_and_one_to_many_aliases() -> None:
 def test_crosswalk_resolves_only_unambiguous_exact_aliases() -> None:
     rows, resolved, counts = build_crosswalk(
         {"P12345": "protein-a", "Q12345": "protein-b"},
-        iter([
-            ("9606.ENSP1", "P12345", "UniProt_AC"),
-            ("9606.ENSP2", "Q12345", "UniProt_AC"),
-        ]),
+        iter(
+            [
+                ("9606.ENSP1", "P12345", "UniProt_AC"),
+                ("9606.ENSP2", "Q12345", "UniProt_AC"),
+            ]
+        ),
     )
     assert resolved == {"9606.ENSP1": "protein-a", "9606.ENSP2": "protein-b"}
     assert counts == {"mapped": 2, "unresolved": 0, "ambiguous": 0}
     assert rows[0]["uniprot_accession"] == "P12345"
 
 
-def test_detailed_links_preserve_all_native_score_channels(tmp_path) -> None:
+def test_detailed_links_preserve_all_native_score_channels(tmp_path: Path) -> None:
     path = _gzip_file(
         tmp_path,
         "links.gz",
@@ -103,7 +107,7 @@ def test_detailed_links_preserve_all_native_score_channels(tmp_path) -> None:
     }
 
 
-def test_detailed_links_reject_scores_outside_native_range(tmp_path) -> None:
+def test_detailed_links_reject_scores_outside_native_range(tmp_path: Path) -> None:
     path = _gzip_file(
         tmp_path,
         "links.gz",
@@ -119,34 +123,37 @@ def test_undirected_key_is_order_independent() -> None:
     )
 
 
-def test_download_resumes_from_existing_partial_file(tmp_path, monkeypatch) -> None:
-    from unittest.mock import patch
-
-    from protein3d.ingestion.string_client import download_file
-
+def test_download_resumes_from_existing_partial_file(tmp_path: Path) -> None:
     destination = tmp_path / "source.txt.gz"
     partial = destination.with_suffix(destination.suffix + ".part")
     partial.write_bytes(b"part")
 
     class _Response:
-        status = 206
-        headers = {"Content-Range": "bytes 4-6/7"}
+        def __init__(self) -> None:
+            self.status = 206
+            self.headers = {"Content-Range": "bytes 4-6/7"}
+            self._read = False
 
-        def __enter__(self):
+        def __enter__(self) -> _Response:
             return self
 
-        def __exit__(self, *_args):
+        def __exit__(
+            self,
+            exc_type: object | None,
+            exc_value: object | None,
+            traceback: object | None,
+        ) -> None:
             return None
 
-        def read(self, _size=-1):
-            if not hasattr(self, "_read"):
+        def read(self, _size: int = -1) -> bytes:
+            if not self._read:
                 self._read = True
                 return b"ial"
             return b""
 
-    captured = {}
+    captured: dict[str, str | float | None] = {}
 
-    def fake_urlopen(request, timeout):
+    def fake_urlopen(request: Request, timeout: float) -> _Response:
         captured["range"] = request.get_header("Range")
         captured["timeout"] = timeout
         return _Response()
