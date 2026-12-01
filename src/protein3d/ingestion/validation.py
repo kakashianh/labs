@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -199,7 +199,7 @@ class RecordValidator:
 
 
 def find_duplicate_keys(
-    records: list[Mapping[str, Any]], key_fields: tuple[str, ...]
+    records: Sequence[Mapping[str, Any]], key_fields: tuple[str, ...]
 ) -> set[tuple[Any, ...]]:
     """Return duplicate stable-key tuples without dropping source rows."""
     if not key_fields:
