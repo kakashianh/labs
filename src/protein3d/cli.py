@@ -239,10 +239,6 @@ def _run_structure_parse(limit: int, output_dir: Path, manifest: Path) -> int:
         engine.dispose()
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
-
-
 def _run_string_crawl(
     release: str,
     taxon_id: int,
@@ -287,3 +283,7 @@ def _run_string_crawl(
         return 0
     finally:
         engine.dispose()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
