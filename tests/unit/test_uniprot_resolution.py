@@ -189,9 +189,7 @@ def test_mapping_client_preserves_service_failed_ids_and_job_id(
             return {"jobStatus": "FINISHED", "failedIds": ["A0A024QZ33"]}, {}
         return {"results": []}, {"x-uniprot-release": "2026_04"}
 
-    monkeypatch.setattr(
-        "protein3d.ingestion.uniprot_resolution._request_json", fake_request
-    )
+    monkeypatch.setattr("protein3d.ingestion.uniprot_resolution._request_json", fake_request)
     client = UniProtIdMappingClient(poll_interval_seconds=0, max_polls=1)
     grouped, failed_ids, release = client.map_accessions(["A0A024QZ33"])
     assert grouped == {}
@@ -284,7 +282,6 @@ class _FakeSession:
         return SimpleNamespace(all=lambda: rows)
 
 
-
 class _FakeMappingClient:
     def __init__(
         self,
@@ -345,11 +342,7 @@ def test_refresh_bypasses_cache_and_replaces_snapshot_after_success(tmp_path: Pa
     session = _FakeSession(accession)
     session.candidate_query = True
     client = _FakeMappingClient(
-        {
-            accession: [
-                {"primaryAccession": "P06493", "organism": {"taxonId": 9606}}
-            ]
-        },
+        {accession: [{"primaryAccession": "P06493", "organism": {"taxonId": 9606}}]},
         set(),
         "fresh-release",
     )
