@@ -370,7 +370,13 @@ def _validate_mapping_payload(payload: Any, accessions: list[str]) -> bool:
 
 def _ensure_no_failed_ids(payload: dict[str, Any]) -> None:
     """Stop before persistence when UniProt explicitly reports failed source IDs."""
-    _ensure_no_failed_ids(payload)
+    failed_ids = set(payload["failed_ids"])
+    if failed_ids:
+        failed_list = ", ".join(sorted(failed_ids))
+        raise UniProtMappingError(
+            "UniProt ID Mapping service reported failedIds for this chunk; "
+            f"no database rows were written: {failed_list}. Retry with --refresh-cache."
+        )
 
 
 def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
