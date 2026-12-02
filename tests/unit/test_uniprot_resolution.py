@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import cast
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
+from sqlalchemy.orm import Session
 
 from protein3d.cli import build_parser
 from protein3d.config import Settings
@@ -26,7 +26,6 @@ from protein3d.ingestion.uniprot_resolution import (
     run_accession_resolution,
 )
 from protein3d.metadata.models import ProteinIdMapping
-from sqlalchemy.orm import Session
 
 
 @pytest.mark.unit
