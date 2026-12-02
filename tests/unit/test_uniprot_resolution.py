@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -151,7 +153,7 @@ def test_failed_ids_are_not_classified_as_authoritative_unresolved() -> None:
 
 
 @pytest.mark.unit
-def test_atomic_cache_write_replaces_snapshot_without_temp_file(tmp_path) -> None:
+def test_atomic_cache_write_replaces_snapshot_without_temp_file(tmp_path: Path) -> None:
     target = tmp_path / "snapshot.json"
     target.write_text('{"old": true}', encoding="utf-8")
     _atomic_write_json(target, {"new": True})
@@ -177,7 +179,9 @@ def test_cli_exposes_explicit_cache_refresh_flag() -> None:
 
 
 @pytest.mark.unit
-def test_mapping_client_preserves_service_failed_ids_and_job_id(monkeypatch) -> None:
+def test_mapping_client_preserves_service_failed_ids_and_job_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     def fake_request(url, *, data, timeout, retries):
         if url.endswith("/idmapping/run"):
             return {"jobId": "job-123"}, {}
@@ -197,7 +201,7 @@ def test_mapping_client_preserves_service_failed_ids_and_job_id(monkeypatch) -> 
 
 
 @pytest.mark.unit
-def test_default_cache_read_uses_only_valid_matching_snapshot(tmp_path) -> None:
+def test_default_cache_read_uses_only_valid_matching_snapshot(tmp_path: Path) -> None:
     accessions = ["A0A024QZ33", "A0A024QZ42"]
     payload = {
         "cache_schema_version": 2,
@@ -217,7 +221,9 @@ def test_default_cache_read_uses_only_valid_matching_snapshot(tmp_path) -> None:
 
 
 @pytest.mark.unit
-def test_failed_atomic_replace_keeps_previous_cache_snapshot(tmp_path, monkeypatch) -> None:
+def test_failed_atomic_replace_keeps_previous_cache_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     target = tmp_path / "snapshot.json"
     target.write_text('{"old": true}', encoding="utf-8")
 
@@ -232,7 +238,7 @@ def test_failed_atomic_replace_keeps_previous_cache_snapshot(tmp_path, monkeypat
 
 
 @pytest.mark.unit
-def test_failed_refresh_writes_sidecar_and_preserves_active_cache(tmp_path) -> None:
+def test_failed_refresh_writes_sidecar_and_preserves_active_cache(tmp_path: Path) -> None:
     target = tmp_path / "snapshot.json"
     previous = {"cache_schema_version": 2, "source_version": "previous"}
     target.write_text(json.dumps(previous), encoding="utf-8")
@@ -256,48 +262,50 @@ class _FakeSession:
             organism_id="9606",
         )
         self.original_rows = [(original_mapping, protein)]
-        self.added = []
+        self.added: list[Any] = []
         self._scalars_calls = 0
+        self.candidate_query = False
 
-    def execute(self, statement):
+    def execute(self, statement: Any) -> Any:
         return SimpleNamespace(all=lambda: self.original_rows)
 
-    def scalar(self, statement):
+    def scalar(self, statement: Any) -> Any:
         return None
 
-    def add(self, row) -> None:
+    def add(self, row: Any) -> None:
         self.added.append(row)
 
     def flush(self) -> None:
         return None
 
-    def scalars(self, statement):
+    def scalars(self, statement: Any) -> Any:
         self._scalars_calls += 1
         rows = [] if self._scalars_calls == 1 and self._will_query_candidate() else self.added
         return SimpleNamespace(all=lambda: rows)
 
-    def _will_query_candidate(self) -> bool:
-        return self._has_candidate_query
-
-    @property
-    def _has_candidate_query(self) -> bool:
-        return getattr(self, "candidate_query", False)
 
 
 class _FakeMappingClient:
-    def __init__(self, grouped, failed_ids, source_version: str) -> None:
+    def __init__(
+        self,
+        grouped: dict[str, list[dict[str, Any]]],
+        failed_ids: set[str],
+        source_version: str,
+    ) -> None:
         self.grouped = grouped
         self.failed_ids = failed_ids
         self.source_version = source_version
         self.last_job_id = "fresh-job-123"
         self.calls = 0
 
-    def map_accessions(self, accessions):
+    def map_accessions(
+        self, accessions: list[str]
+    ) -> tuple[dict[str, list[dict[str, Any]]], set[str], str]:
         self.calls += 1
         return self.grouped, self.failed_ids, self.source_version
 
 
-def _cache_payload(accessions: list[str]) -> dict:
+def _cache_payload(accessions: list[str]) -> dict[str, Any]:
     return {
         "cache_schema_version": 2,
         "accessions": accessions,
@@ -311,7 +319,7 @@ def _cache_payload(accessions: list[str]) -> dict:
 
 
 @pytest.mark.unit
-def test_resolution_uses_valid_cache_without_calling_api(tmp_path) -> None:
+def test_resolution_uses_valid_cache_without_calling_api(tmp_path: Path) -> None:
     accession = "A0A024QZ33"
     path = _cache_path(tmp_path, [accession])
     _atomic_write_json(path, _cache_payload([accession]))
@@ -330,7 +338,7 @@ def test_resolution_uses_valid_cache_without_calling_api(tmp_path) -> None:
 
 
 @pytest.mark.unit
-def test_refresh_bypasses_cache_and_replaces_snapshot_after_success(tmp_path) -> None:
+def test_refresh_bypasses_cache_and_replaces_snapshot_after_success(tmp_path: Path) -> None:
     accession = "A0A024QZ33"
     path = _cache_path(tmp_path, [accession])
     _atomic_write_json(path, _cache_payload([accession]))
@@ -364,7 +372,7 @@ def test_refresh_bypasses_cache_and_replaces_snapshot_after_success(tmp_path) ->
 
 
 @pytest.mark.unit
-def test_failed_refresh_preserves_previous_cache_and_does_not_write_rows(tmp_path) -> None:
+def test_failed_refresh_preserves_previous_cache_and_does_not_write_rows(tmp_path: Path) -> None:
     accession = "A0A024QZ33"
     path = _cache_path(tmp_path, [accession])
     previous = _cache_payload([accession])
