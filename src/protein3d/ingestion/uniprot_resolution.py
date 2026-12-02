@@ -272,8 +272,11 @@ def classify_resolution(
 
 
 def _chunk_accessions(
-    accessions: list[str], *, sample_limit: int | None, chunk_size: int | None,
-    chunk_index: int | None
+    accessions: list[str],
+    *,
+    sample_limit: int | None,
+    chunk_size: int | None,
+    chunk_index: int | None,
 ) -> list[str]:
     """Select a deterministic cohort prefix and optional zero-based chunk."""
     if sample_limit is not None and sample_limit < 1:
@@ -304,9 +307,13 @@ def _cross_chunk_candidate_owners(rows: list[ProteinIdMapping]) -> dict[str, set
             continue
         raw_candidates = evidence_payload.get("candidates", [])
         candidates = (
-            {item for item in raw_candidates if isinstance(item, str)
-             and re.fullmatch(r"[A-Z0-9]{6,10}", item)}
-            if isinstance(raw_candidates, list) else set()
+            {
+                item
+                for item in raw_candidates
+                if isinstance(item, str) and re.fullmatch(r"[A-Z0-9]{6,10}", item)
+            }
+            if isinstance(raw_candidates, list)
+            else set()
         )
         for candidate in candidates:
             owners.setdefault(candidate, set()).add(mapping.source_id)
@@ -353,8 +360,10 @@ def run_accession_resolution(
             )
         originals[mapping.source_id] = protein
     accessions = _chunk_accessions(
-        list(originals), sample_limit=sample_limit, chunk_size=chunk_size,
-        chunk_index=chunk_index
+        list(originals),
+        sample_limit=sample_limit,
+        chunk_size=chunk_size,
+        chunk_index=chunk_index,
     )
     if not accessions:
         raise RuntimeError("No resolved UniProt source mappings found for the configured cohort")
