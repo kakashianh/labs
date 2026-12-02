@@ -8,8 +8,12 @@ from types import SimpleNamespace
 import pytest
 
 from protein3d.ingestion.uniprot_resolution import (
+    UniProtMappingError,
+    _atomic_write_json,
     _chunk_accessions,
     _cross_chunk_candidate_owners,
+    _ensure_no_failed_ids,
+    _validate_mapping_payload,
 )
 
 
@@ -111,3 +115,38 @@ def test_candidate_ownership_ignores_malformed_evidence() -> None:
     row = SimpleNamespace(source_id="A0A024QZ33", mapping_evidence="{invalid")
     owners = _cross_chunk_candidate_owners([row])  # type: ignore[arg-type]
     assert owners == {}
+
+
+@pytest.mark.unit
+def test_valid_cache_payload_requires_exact_outcome_partition() -> None:
+    payload = {
+        "cache_schema_version": 2,
+        "accessions": ["A0A024QZ33", "A0A024QZ42"],
+        "source_version": "2026_04",
+        "retrieved_at": "2026-12-02T10:00:00+00:00",
+        "job_id": "job-123",
+        "results": {"A0A024QZ33": [{"primaryAccession": "P06493"}]},
+        "failed_ids": [],
+        "no_result_ids": ["A0A024QZ42"],
+    }
+    assert _validate_mapping_payload(payload, payload["accessions"])
+    incomplete = {**payload, "no_result_ids": []}
+    assert not _validate_mapping_payload(incomplete, payload["accessions"])
+    wrong_chunk = {**payload, "accessions": ["A0A024QZ33"]}
+    assert not _validate_mapping_payload(wrong_chunk, ["A0A024QZ33", "A0A024QZ42"])
+
+
+@pytest.mark.unit
+def test_failed_ids_are_not_classified_as_authoritative_unresolved() -> None:
+    with pytest.raises(UniProtMappingError, match="no database rows were written"):
+        _ensure_no_failed_ids({"failed_ids": ["A0A024QZ33"]})
+    _ensure_no_failed_ids({"failed_ids": []})
+
+
+@pytest.mark.unit
+def test_atomic_cache_write_replaces_snapshot_without_temp_file(tmp_path) -> None:
+    target = tmp_path / "snapshot.json"
+    target.write_text('{"old": true}', encoding="utf-8")
+    _atomic_write_json(target, {"new": True})
+    assert json.loads(target.read_text(encoding="utf-8")) == {"new": True}
+    assert list(tmp_path.iterdir()) == [target]
