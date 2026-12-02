@@ -15,6 +15,7 @@ from protein3d.ingestion.uniprot_resolution import (
     _cross_chunk_candidate_owners,
     _ensure_no_failed_ids,
     _validate_mapping_payload,
+    UniProtIdMappingClient,
 )
 
 
@@ -159,3 +160,23 @@ def test_cli_exposes_explicit_cache_refresh_flag() -> None:
         ["uniprot-resolve", "--sample-limit", "10", "--chunk-size", "2", "--chunk-index", "0", "--refresh-cache"]
     )
     assert args.refresh_cache is True
+
+
+@pytest.mark.unit
+def test_mapping_client_preserves_service_failed_ids_and_job_id(monkeypatch) -> None:
+    def fake_request(url, *, data, timeout, retries):
+        if url.endswith("/idmapping/run"):
+            return {"jobId": "job-123"}, {}
+        if "/idmapping/status/" in url:
+            return {"jobStatus": "FINISHED", "failedIds": ["A0A024QZ33"]}, {}
+        return {"results": []}, {"x-uniprot-release": "2026_04"}
+
+    monkeypatch.setattr(
+        "protein3d.ingestion.uniprot_resolution._request_json", fake_request
+    )
+    client = UniProtIdMappingClient(poll_interval_seconds=0, max_polls=1)
+    grouped, failed_ids, release = client.map_accessions(["A0A024QZ33"])
+    assert grouped == {}
+    assert failed_ids == {"A0A024QZ33"}
+    assert release == "2026_04"
+    assert client.last_job_id == "job-123"
