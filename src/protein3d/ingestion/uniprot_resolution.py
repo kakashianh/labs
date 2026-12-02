@@ -407,6 +407,15 @@ def _ensure_no_failed_ids(payload: dict[str, Any]) -> None:
         )
 
 
+def _store_mapping_snapshot(path: Path, payload: dict[str, Any]) -> Path:
+    """Store complete success as the active cache, failures as sidecar evidence."""
+    if payload["failed_ids"]:
+        failure_key = hashlib.sha256(str(payload["job_id"]).encode()).hexdigest()[:12]
+        path = path.with_name(f"{path.stem}.failed-{failure_key}.json")
+    _atomic_write_json(path, payload)
+    return path
+
+
 def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
     """Atomically replace a cache snapshot after its payload is validated."""
     temporary = path.with_name(f".{path.name}.{time.time_ns()}.tmp")
@@ -496,12 +505,7 @@ def run_accession_resolution(
         }
         if not _validate_mapping_payload(payload, accessions):
             raise UniProtMappingError("UniProt ID Mapping response failed completeness validation")
-        if payload["failed_ids"]:
-            failure_key = hashlib.sha256(str(payload["job_id"]).encode()).hexdigest()[:12]
-            failure_path = path.with_name(f"{path.stem}.failed-{failure_key}.json")
-            _atomic_write_json(failure_path, payload)
-        else:
-            _atomic_write_json(path, payload)
+        _store_mapping_snapshot(path, payload)
 
     if not _validate_mapping_payload(payload, accessions):
         raise UniProtMappingError("Cached UniProt ID Mapping snapshot is incomplete or malformed")
