@@ -186,7 +186,9 @@ class UniProtIdMappingClient:
                 results_url, data=None, timeout=self.timeout, retries=self.retries
             )
             if not isinstance(page, dict) or not isinstance(page.get("results"), list):
-                raise UniProtMappingError("Invalid or incomplete UniProt ID Mapping results payload")
+                raise UniProtMappingError(
+                    "Invalid or incomplete UniProt ID Mapping results payload"
+                )
             if any(not isinstance(item, dict) for item in page["results"]):
                 raise UniProtMappingError("UniProt ID Mapping results contain a malformed record")
             results.extend(page["results"])
@@ -204,7 +206,9 @@ class UniProtIdMappingClient:
             raise UniProtMappingError("UniProt ID Mapping returned malformed failedIds")
         failed_ids = set(failed)
         if not failed_ids.issubset(set(unique)):
-            raise UniProtMappingError("UniProt ID Mapping failedIds contains an unrequested accession")
+            raise UniProtMappingError(
+                "UniProt ID Mapping failedIds contains an unrequested accession"
+            )
         release = headers.get("x-uniprot-release") or "api-unversioned"
         return grouped, failed_ids, release
 
@@ -350,20 +354,31 @@ def _validate_mapping_payload(payload: Any, accessions: list[str]) -> bool:
     results = payload.get("results")
     failed_ids = payload.get("failed_ids")
     no_result_ids = payload.get("no_result_ids")
-    if not isinstance(results, dict) or not isinstance(failed_ids, list) or not isinstance(no_result_ids, list):
+    if (
+        not isinstance(results, dict)
+        or not isinstance(failed_ids, list)
+        or not isinstance(no_result_ids, list)
+    ):
         return False
     if any(key not in accessions or not isinstance(value, list) for key, value in results.items()):
         return False
     if any(not isinstance(item, dict) for values in results.values() for item in values):
         return False
-    if any(not isinstance(item, str) or item not in accessions for item in failed_ids + no_result_ids):
+    if any(
+        not isinstance(item, str) or item not in accessions
+        for item in failed_ids + no_result_ids
+    ):
         return False
     result_ids = set(results)
     failed_set, no_result_set = set(failed_ids), set(no_result_ids)
     return (
         len(failed_ids) == len(failed_set)
         and len(no_result_ids) == len(no_result_set)
-        and not (result_ids & failed_set or result_ids & no_result_set or failed_set & no_result_set)
+        and not (
+            result_ids & failed_set
+            or result_ids & no_result_set
+            or failed_set & no_result_set
+        )
         and result_ids | failed_set | no_result_set == set(accessions)
     )
 
