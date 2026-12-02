@@ -286,11 +286,19 @@ def run_accession_resolution(
     *,
     cache_dir: Path = Path("data/cache/uniprot-idmapping"),
     sample_limit: int | None = None,
+    chunk_size: int | None = None,
+    chunk_index: int | None = None,
     client: UniProtIdMappingClient | None = None,
 ) -> ResolutionSummary:
     """Resolve original PP-12A accessions without changing their UUID or source mapping."""
     if sample_limit is not None and sample_limit < 1:
         raise ValueError("sample_limit must be positive")
+    if chunk_size is None and chunk_index is not None:
+        raise ValueError("chunk_index requires chunk_size")
+    if chunk_size is not None and chunk_size < 1:
+        raise ValueError("chunk_size must be positive")
+    if chunk_index is not None and chunk_index < 0:
+        raise ValueError("chunk_index must be non-negative")
     rows = session.execute(
         select(ProteinIdMapping, Protein)
         .join(Protein, Protein.protein_id == ProteinIdMapping.protein_id)
@@ -313,6 +321,10 @@ def run_accession_resolution(
     accessions = sorted(originals)
     if sample_limit is not None:
         accessions = accessions[:sample_limit]
+    if chunk_size is not None:
+        selected_chunk = 0 if chunk_index is None else chunk_index
+        start = selected_chunk * chunk_size
+        accessions = accessions[start : start + chunk_size]
     if not accessions:
         raise RuntimeError("No resolved UniProt source mappings found for the configured cohort")
 
@@ -482,6 +494,64 @@ def run_accession_resolution(
         else:
             counters["unresolved"] += 1
     session.flush()
+
+    # Reconcile candidate ownership across every persisted chunk for this source
+    # release. Candidate evidence is retained even when an earlier chunk was
+    # already downgraded to ambiguous, making repeated chunk execution stable.
+    persisted = session.scalars(
+        select(ProteinIdMapping).where(
+            ProteinIdMapping.source == SOURCE,
+            ProteinIdMapping.source_version == source_version,
+        )
+    ).all()
+    candidate_owners: dict[str, set[str]] = {}
+    row_candidates: dict[str, set[str]] = {}
+    for mapping in persisted:
+        try:
+            evidence_payload = json.loads(mapping.mapping_evidence or "{}")
+        except json.JSONDecodeError:
+            continue
+        raw_candidates = evidence_payload.get("candidates", [])
+        candidates = {
+            item for item in raw_candidates
+            if isinstance(item, str) and re.fullmatch(r"[A-Z0-9]{6,10}", item)
+        } if isinstance(raw_candidates, list) else set()
+        row_candidates[mapping.source_id] = candidates
+        for candidate in candidates:
+            candidate_owners.setdefault(candidate, set()).add(mapping.source_id)
+
+    colliding_candidates = {
+        candidate for candidate, owners in candidate_owners.items() if len(owners) > 1
+    }
+    for mapping in persisted:
+        collisions = sorted(row_candidates.get(mapping.source_id, set()) & colliding_candidates)
+        if not collisions:
+            continue
+        try:
+            evidence_payload = json.loads(mapping.mapping_evidence or "{}")
+        except json.JSONDecodeError:
+            evidence_payload = {}
+        evidence_payload["reason"] = "multiple_original_accessions_share_canonical_target"
+        evidence_payload["cross_chunk_collision_candidates"] = collisions
+        evidence_payload["reconciled_at"] = datetime.now(UTC).isoformat()
+        mapping.mapping_status = "ambiguous"
+        mapping.protein_id = None
+        mapping.canonical_accession = None
+        mapping.mapping_evidence = json.dumps(evidence_payload, sort_keys=True)
+    session.flush()
+
+    # Report the persisted outcome for this chunk after cross-chunk reconciliation.
+    chunk_rows = [row for row in persisted if row.source_id in set(accessions)]
+    counters = {"resolved": 0, "unchanged": 0, "ambiguous": 0, "unresolved": 0}
+    for mapping in chunk_rows:
+        if mapping.mapping_status == "merged":
+            counters["resolved"] += 1
+        elif mapping.mapping_status == "resolved":
+            counters["unchanged"] += 1
+        elif mapping.mapping_status == "ambiguous":
+            counters["ambiguous"] += 1
+        else:
+            counters["unresolved"] += 1
     return ResolutionSummary(
         input_count=len(accessions),
         resolved=counters["resolved"],
