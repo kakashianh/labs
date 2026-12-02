@@ -15,6 +15,7 @@ from protein3d.ingestion.uniprot_resolution import (
     _cross_chunk_candidate_owners,
     _ensure_no_failed_ids,
     _load_cache_snapshot,
+    _store_mapping_snapshot,
     _validate_mapping_payload,
     UniProtIdMappingClient,
 )
@@ -225,3 +226,18 @@ def test_failed_atomic_replace_keeps_previous_cache_snapshot(tmp_path, monkeypat
         _atomic_write_json(target, {"new": True})
     assert json.loads(target.read_text(encoding="utf-8")) == {"old": True}
     assert list(tmp_path.iterdir()) == [target]
+
+
+@pytest.mark.unit
+def test_failed_refresh_writes_sidecar_and_preserves_active_cache(tmp_path) -> None:
+    target = tmp_path / "snapshot.json"
+    previous = {"cache_schema_version": 2, "source_version": "previous"}
+    target.write_text(json.dumps(previous), encoding="utf-8")
+    failure = {
+        "job_id": "failed-job-123",
+        "failed_ids": ["A0A024QZ33"],
+    }
+    evidence_path = _store_mapping_snapshot(target, failure)
+    assert evidence_path != target
+    assert target.read_text(encoding="utf-8") == json.dumps(previous)
+    assert json.loads(evidence_path.read_text(encoding="utf-8")) == failure
