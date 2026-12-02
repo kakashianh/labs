@@ -150,3 +150,23 @@ No code changes were made. The resolver raised before cache/database persistence
 **Downstream gate:** PP-14 STRING 12.5 must be rerun only after PP-15 resolution succeeds. Keep PP-14's exact `UniProt_AC` matching policy; do not blanket-accept `Ensembl_UniProt`, infer identity from gene symbols, or silently expand the cohort.
 
 Evidence supplied by the user: `1_alembic_upgrade.log`, `2_uniprot_resolve.log`, job IDs above, and the database/cache no-partial-writes verification. No credentials or secrets are recorded here.
+
+
+### Step 2B — Resumable chunked live resolution (2026-12-02)
+
+The UniProt ID Mapping API completed single-ID and two-ID control jobs, while the exact 10-ID cohort batch remained RUNNING. The resolver now supports deterministic, zero-based chunk selection after applying the optional sample limit:
+
+```bash
+# Five independent chunks; execute sequentially and inspect each result.
+for index in 0 1 2 3 4; do
+  uv run protein3d uniprot-resolve --sample-limit 10 --chunk-size 2 --chunk-index "$index"
+done
+```
+
+- `--chunk-size` must be positive. `--chunk-index` is zero-based and requires `--chunk-size`; omitting the index selects chunk 0.
+- Without chunk arguments, the previous all-at-once behavior is preserved.
+- Each chunk retains the existing cache behavior keyed by its exact accession set and UTC date. A failed chunk can be rerun with the same arguments; do not delete cache entries.
+- Polling can be tuned with `PROTEIN3D_UNIPROT_MAPPING_POLL_INTERVAL_SECONDS` (default 3) and `PROTEIN3D_UNIPROT_MAPPING_MAX_POLLS` (default 120). Keep finite bounds.
+- After each chunk, the transaction reconciles candidate ownership against all persisted `uniprot_secondary` rows for the same UniProt source version. If multiple original accessions claim one candidate, all affected rows are downgraded to ambiguous, with UUIDs detached and evidence retained. Re-running a chunk remains conservative because candidate evidence is preserved.
+- Run chunks sequentially. Do not run GO ingestion or a fresh STRING crawl until all cohort chunks have been reviewed and the cross-chunk state is consistent.
+- This workflow does not change exact STRING `UniProt_AC` matching or accept Ensembl aliases.
