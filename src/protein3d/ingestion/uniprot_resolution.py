@@ -370,10 +370,18 @@ def _validate_mapping_payload(payload: Any, accessions: list[str]) -> bool:
         return False
     result_ids = set(results)
     failed_set, no_result_set = set(failed_ids), set(no_result_ids)
+    overlap_count = sum(
+        bool(left & right)
+        for left, right in (
+            (result_ids, failed_set),
+            (result_ids, no_result_set),
+            (failed_set, no_result_set),
+        )
+    )
     return (
         len(failed_ids) == len(failed_set)
         and len(no_result_ids) == len(no_result_set)
-        and not (result_ids & failed_set or result_ids & no_result_set or failed_set & no_result_set)
+        and overlap_count == 0
         and result_ids | failed_set | no_result_set == set(accessions)
     )
 
