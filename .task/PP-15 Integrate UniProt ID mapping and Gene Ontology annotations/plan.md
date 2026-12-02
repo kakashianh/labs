@@ -134,3 +134,19 @@ The issue is therefore assigned to PP-15: resolve cohort accessions that are sec
 - Remaining data acceptance: GO obsolete-term remapping; run the resolver against the live 10-member PP-12A cohort; reconcile all 10 outcomes; rerun PP-14 STRING 12.5 and review PPI/MinIO/DB evidence.
 
 - CI verification on commit `c123f9458b8c1d09678dada59769e97f4fb69458`, run [46654791767](https://github.com/kakashianh/labs/actions/runs/46654791767): Ruff lint/format, Mypy, **111 existing unit tests**, **15 existing PostgreSQL integration tests**, package/CLI smoke checks, and Docker Compose validation all passed. No PP-15-specific test code was added, as requested.
+
+## 10. Live acceptance attempt — 2026-12-01 (blocked by UniProt ID Mapping upstream)
+
+The real-infrastructure attempt used PostgreSQL 17.6 and MinIO. Health checks succeeded for PostgreSQL (`SELECT 1`), MinIO bucket/object access, UniProt REST `/uniprotkb/search` (HTTP 200), and the STRING static download host (HTTP 200). Migration `0002_pp15_go_annotations` applied successfully; `alembic_version` is `0002_pp15_go_annotations`, the `go_annotations` table exists, and it contains zero rows.
+
+The command `uv run protein3d uniprot-resolve --sample-limit 10` was blocked because UniProt asynchronous ID Mapping job `nkDjPWBH8W` remained in `NEW` for more than 12 minutes. A separately submitted one-accession job for `P06493` (`bi5xaZkRL8`) also remained in `NEW` for more than 60 seconds. Other UniProt REST endpoints responding with HTTP 200 do not demonstrate that the ID Mapping queue is processing jobs.
+
+No code changes were made. The resolver raised before cache/database persistence. The existing `protein_id_mappings` state remained exactly 10 resolved rows for `source='uniprot'`, `source_version='2026_04'`; `data/cache/uniprot-idmapping/` remained empty; and the database session rolled back. GO ingestion was not run because the cohort had not been reconciled.
+
+**Current disposition:** migration is validated on the real database, but live accession resolution and GO ingestion remain **blocked / not accepted**. This observation is an upstream service availability failure, not evidence that the accessions were classified as ambiguous or unresolved. Do not change resolver policy, increase polling indefinitely, or accept STRING `Ensembl_UniProt` synonyms as a workaround.
+
+**Resume gate:** submit a bounded one-accession ID Mapping probe and wait until it leaves `NEW` and reaches a successful terminal state. Then rerun `uniprot-resolve --sample-limit 10`; inspect all 10 original accession → resolution status → canonical accession outcomes and verify original accessions and internal UUIDs remain unchanged. Only after cohort reconciliation should `uniprot-go --sample-limit 10` run. Validate annotation counts, GO aspects (F/P/C), evidence codes, qualifiers, references, source version, and idempotency.
+
+**Downstream gate:** PP-14 STRING 12.5 must be rerun only after PP-15 resolution succeeds. Keep PP-14's exact `UniProt_AC` matching policy; do not blanket-accept `Ensembl_UniProt`, infer identity from gene symbols, or silently expand the cohort.
+
+Evidence supplied by the user: `1_alembic_upgrade.log`, `2_uniprot_resolve.log`, job IDs above, and the database/cache no-partial-writes verification. No credentials or secrets are recorded here.
