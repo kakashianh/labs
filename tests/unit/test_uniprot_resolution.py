@@ -280,7 +280,7 @@ class _FakeSession:
 
     def scalars(self, statement: Any) -> Any:
         self._scalars_calls += 1
-        rows = [] if self._scalars_calls == 1 and self._will_query_candidate() else self.added
+        rows = [] if self._scalars_calls == 1 and self.candidate_query else self.added
         return SimpleNamespace(all=lambda: rows)
 
 
