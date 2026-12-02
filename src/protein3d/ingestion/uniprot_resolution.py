@@ -11,6 +11,7 @@ import hashlib
 import json
 import re
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -307,7 +308,7 @@ def _chunk_accessions(
     return selected
 
 
-def _cross_chunk_candidate_owners(rows: list[ProteinIdMapping]) -> dict[str, set[str]]:
+def _cross_chunk_candidate_owners(rows: Sequence[ProteinIdMapping]) -> dict[str, set[str]]:
     """Return candidate accession owners from persisted resolution evidence."""
     owners: dict[str, set[str]] = {}
     for mapping in rows:
