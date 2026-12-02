@@ -85,4 +85,4 @@ def test_candidate_ownership_detects_cross_chunk_many_to_one() -> None:
 @pytest.mark.unit
 def test_candidate_ownership_ignores_malformed_evidence() -> None:
     row = SimpleNamespace(source_id="A0A024QZ33", mapping_evidence="{invalid")
-    assert _cross_chunk_candidate_owners([row]) == []  # type: ignore[arg-type]
+    assert _cross_chunk_candidate_owners([row]) == {}  # type: ignore[arg-type]
