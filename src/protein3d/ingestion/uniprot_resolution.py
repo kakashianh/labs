@@ -368,6 +368,11 @@ def _validate_mapping_payload(payload: Any, accessions: list[str]) -> bool:
     )
 
 
+def _ensure_no_failed_ids(payload: dict[str, Any]) -> None:
+    """Stop before persistence when UniProt explicitly reports failed source IDs."""
+    _ensure_no_failed_ids(payload)
+
+
 def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
     """Atomically replace a cache snapshot after its payload is validated."""
     temporary = path.with_name(f".{path.name}.{time.time_ns()}.tmp")
