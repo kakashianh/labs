@@ -164,3 +164,17 @@ Record:
 - Raw/validated/rejected artifact URIs, manifest URI, checksum algorithm/values, and dataset-run ID.
 - Test commands/results, bounded live sample outcome, retry/resume/idempotency results, and deviations.
 - Cross-task handoff confirmation with PP-15, PP-16, PP-17, PP-19, and PP-26/PP-27.
+
+## 10. Live acceptance reconciliation — 2026-12-01 (blocked by UniProt upstream)
+
+A real-infrastructure acceptance attempt was performed on 2026-12-01 against PostgreSQL 17.6 and MinIO. PostgreSQL connectivity, MinIO bucket/object access, UniProt REST search, and STRING static-resource HEAD checks were healthy. Migration `0002_pp15_go_annotations` applied successfully; `go_annotations` exists and contains zero rows.
+
+The PP-15 prerequisite command `uv run protein3d uniprot-resolve --sample-limit 10` did not complete. UniProt ID Mapping job `nkDjPWBH8W` remained in `NEW` for more than 12 minutes. A separately submitted one-accession job for `P06493` (`bi5xaZkRL8`) also remained in `NEW` for more than 60 seconds. This indicates the asynchronous ID-mapping queue was not advancing during the observation window; HTTP 200 from other UniProt REST endpoints does not establish ID-mapping service health.
+
+No code was changed. The resolver failed before cache or database persistence: `protein_id_mappings` remained at the pre-run state of 10 resolved `uniprot / 2026_04` rows, the local `data/cache/uniprot-idmapping/` directory remained empty, and the database transaction rolled back. GO ingestion and STRING crawling were correctly gated and were not run.
+
+**Current disposition:** PP-14 implementation is merged, but live acceptance remains **blocked / not accepted**. The earlier STRING 12.5 bounded run mapped only 2/10 cohort proteins and produced zero eligible edges; this is not sufficient evidence to conclude that the cohort has no PPI edges. The PP-15 resolver must first complete and each cohort member must be reconciled. Do not relax exact `UniProt_AC` matching or blanket-accept `Ensembl_UniProt` aliases.
+
+**Resume gate:** probe a one-accession UniProt ID Mapping job until it advances beyond `NEW` and reaches a terminal successful result. Then run PP-15 resolution, inspect all 10 accession outcomes, run GO ingestion, and only then rerun the bounded STRING 12.5 crawl. Review PostgreSQL/MinIO artifacts, checksums, quality report, and same-run idempotency before changing any live-acceptance checkbox.
+
+Evidence/logs supplied by the user: `1_alembic_upgrade.log`, `2_uniprot_resolve.log`, job IDs above, and the accompanying no-partial-writes verification. No raw credentials or secrets are recorded here.
