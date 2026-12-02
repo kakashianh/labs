@@ -12,6 +12,8 @@ import pytest
 from protein3d.cli import build_parser
 from protein3d.config import Settings
 from protein3d.ingestion.uniprot_resolution import (
+    UniProtIdMappingClient,
+    UniProtMappingError,
     _atomic_write_json,
     _cache_path,
     _chunk_accessions,
@@ -20,8 +22,6 @@ from protein3d.ingestion.uniprot_resolution import (
     _load_cache_snapshot,
     _store_mapping_snapshot,
     _validate_mapping_payload,
-    UniProtIdMappingClient,
-    UniProtMappingError,
     run_accession_resolution,
 )
 
