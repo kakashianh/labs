@@ -101,6 +101,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="resolve original cohort accessions through authoritative UniProt ID Mapping",
     )
     resolve.add_argument("--sample-limit", type=int, default=None)
+    resolve.add_argument("--chunk-size", type=int, default=None)
+    resolve.add_argument("--chunk-index", type=int, default=None)
     go = commands.add_parser(
         "uniprot-go",
         help="retrieve and persist evidence-bearing UniProt GO annotations",
@@ -133,7 +135,7 @@ def main() -> int:
             args.sample_limit, args.all, args.proteome, args.taxonomy_id, args.manifest
         )
     if args.command == "uniprot-resolve":
-        return _run_uniprot_resolve(args.sample_limit)
+        return _run_uniprot_resolve(args.sample_limit, args.chunk_size, args.chunk_index)
     if args.command == "uniprot-go":
         return _run_uniprot_go(args.sample_limit)
     return 0
@@ -311,7 +313,9 @@ def _run_string_crawl(
         engine.dispose()
 
 
-def _run_uniprot_resolve(sample_limit: int | None) -> int:
+def _run_uniprot_resolve(
+    sample_limit: int | None, chunk_size: int | None = None, chunk_index: int | None = None
+) -> int:
     from protein3d.ingestion.uniprot_resolution import run_accession_resolution
     from protein3d.metadata.database import build_engine, build_session_factory, session_scope
 
@@ -320,14 +324,21 @@ def _run_uniprot_resolve(sample_limit: int | None) -> int:
     factory = build_session_factory(engine)
     try:
         with session_scope(factory) as session:
-            summary = run_accession_resolution(session, settings, sample_limit=sample_limit)
+            summary = run_accession_resolution(
+                session,
+                settings,
+                sample_limit=sample_limit,
+                chunk_size=chunk_size,
+                chunk_index=chunk_index,
+            )
         print(
             "UniProt accession resolution finished: "
             f"input={summary.input_count}, resolved={summary.resolved}, "
             f"unchanged={summary.unchanged}, ambiguous={summary.ambiguous}, "
             f"unresolved={summary.unresolved}, inserted={summary.mapping_rows_inserted}, "
             f"updated={summary.mapping_rows_updated}, cache_hits={summary.cache_hits}, "
-            f"source_version={summary.source_version}"
+            f"source_version={summary.source_version}, "
+            f"chunk_size={chunk_size}, chunk_index={chunk_index}"
         )
         return 0 if summary.ambiguous == 0 and summary.unresolved == 0 else 2
     finally:
