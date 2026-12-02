@@ -383,6 +383,19 @@ def _validate_mapping_payload(payload: Any, accessions: list[str]) -> bool:
     )
 
 
+def _load_cache_snapshot(
+    path: Path, accessions: list[str], *, refresh_cache: bool
+) -> dict[str, Any] | None:
+    """Return only a complete matching cache snapshot; refresh always bypasses it."""
+    if refresh_cache or not path.exists():
+        return None
+    try:
+        cached = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+    return cached if _validate_mapping_payload(cached, accessions) else None
+
+
 def _ensure_no_failed_ids(payload: dict[str, Any]) -> None:
     """Stop before persistence when UniProt explicitly reports failed source IDs."""
     failed_ids = set(payload["failed_ids"])
@@ -447,16 +460,8 @@ def run_accession_resolution(
 
     cache_dir.mkdir(parents=True, exist_ok=True)
     path = _cache_path(cache_dir, accessions)
-    cache_hits = 0
-    payload: dict[str, Any] | None = None
-    if path.exists() and not refresh_cache:
-        try:
-            cached = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            cached = None
-        if _validate_mapping_payload(cached, accessions):
-            payload = cached
-            cache_hits = len(accessions)
+    payload = _load_cache_snapshot(path, accessions, refresh_cache=refresh_cache)
+    cache_hits = len(accessions) if payload is not None else 0
 
     if payload is None:
         api = client or UniProtIdMappingClient(
