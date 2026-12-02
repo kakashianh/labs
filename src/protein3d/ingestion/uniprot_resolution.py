@@ -271,6 +271,48 @@ def classify_resolution(
     )
 
 
+def _chunk_accessions(
+    accessions: list[str], *, sample_limit: int | None, chunk_size: int | None,
+    chunk_index: int | None
+) -> list[str]:
+    """Select a deterministic cohort prefix and optional zero-based chunk."""
+    if sample_limit is not None and sample_limit < 1:
+        raise ValueError("sample_limit must be positive")
+    if chunk_size is None and chunk_index is not None:
+        raise ValueError("chunk_index requires chunk_size")
+    if chunk_size is not None and chunk_size < 1:
+        raise ValueError("chunk_size must be positive")
+    if chunk_index is not None and chunk_index < 0:
+        raise ValueError("chunk_index must be non-negative")
+    selected = sorted(accessions)
+    if sample_limit is not None:
+        selected = selected[:sample_limit]
+    if chunk_size is not None:
+        index = 0 if chunk_index is None else chunk_index
+        start = index * chunk_size
+        selected = selected[start : start + chunk_size]
+    return selected
+
+
+def _cross_chunk_candidate_owners(rows: list[ProteinIdMapping]) -> dict[str, set[str]]:
+    """Return candidate accession owners from persisted resolution evidence."""
+    owners: dict[str, set[str]] = {}
+    for mapping in rows:
+        try:
+            evidence_payload = json.loads(mapping.mapping_evidence or "{}")
+        except json.JSONDecodeError:
+            continue
+        raw_candidates = evidence_payload.get("candidates", [])
+        candidates = (
+            {item for item in raw_candidates if isinstance(item, str)
+             and re.fullmatch(r"[A-Z0-9]{6,10}", item)}
+            if isinstance(raw_candidates, list) else set()
+        )
+        for candidate in candidates:
+            owners.setdefault(candidate, set()).add(mapping.source_id)
+    return owners
+
+
 def _cache_path(cache_dir: Path, accessions: list[str]) -> Path:
     # Daily snapshots keep same-day retries deterministic while allowing a new
     # source observation on a later day when the API has no published release ID.
@@ -291,14 +333,6 @@ def run_accession_resolution(
     client: UniProtIdMappingClient | None = None,
 ) -> ResolutionSummary:
     """Resolve original PP-12A accessions without changing their UUID or source mapping."""
-    if sample_limit is not None and sample_limit < 1:
-        raise ValueError("sample_limit must be positive")
-    if chunk_size is None and chunk_index is not None:
-        raise ValueError("chunk_index requires chunk_size")
-    if chunk_size is not None and chunk_size < 1:
-        raise ValueError("chunk_size must be positive")
-    if chunk_index is not None and chunk_index < 0:
-        raise ValueError("chunk_index must be non-negative")
     rows = session.execute(
         select(ProteinIdMapping, Protein)
         .join(Protein, Protein.protein_id == ProteinIdMapping.protein_id)
@@ -318,13 +352,10 @@ def run_accession_resolution(
                 "to multiple protein UUIDs"
             )
         originals[mapping.source_id] = protein
-    accessions = sorted(originals)
-    if sample_limit is not None:
-        accessions = accessions[:sample_limit]
-    if chunk_size is not None:
-        selected_chunk = 0 if chunk_index is None else chunk_index
-        start = selected_chunk * chunk_size
-        accessions = accessions[start : start + chunk_size]
+    accessions = _chunk_accessions(
+        list(originals), sample_limit=sample_limit, chunk_size=chunk_size,
+        chunk_index=chunk_index
+    )
     if not accessions:
         raise RuntimeError("No resolved UniProt source mappings found for the configured cohort")
 
@@ -345,6 +376,8 @@ def run_accession_resolution(
             settings.uniprot_api_base_url,
             timeout_seconds=settings.external_request_timeout_seconds,
             max_retries=settings.external_max_retries,
+            poll_interval_seconds=settings.uniprot_mapping_poll_interval_seconds,
+            max_polls=settings.uniprot_mapping_max_polls,
         )
         grouped, _failed, source_version = api.map_accessions(accessions)
         retrieved_at = datetime.now(UTC).isoformat()
@@ -504,7 +537,7 @@ def run_accession_resolution(
             ProteinIdMapping.source_version == source_version,
         )
     ).all()
-    candidate_owners: dict[str, set[str]] = {}
+    candidate_owners = _cross_chunk_candidate_owners(persisted)
     row_candidates: dict[str, set[str]] = {}
     for mapping in persisted:
         try:
@@ -512,14 +545,10 @@ def run_accession_resolution(
         except json.JSONDecodeError:
             continue
         raw_candidates = evidence_payload.get("candidates", [])
-        candidates = {
-            item for item in raw_candidates
-            if isinstance(item, str) and re.fullmatch(r"[A-Z0-9]{6,10}", item)
-        } if isinstance(raw_candidates, list) else set()
-        row_candidates[mapping.source_id] = candidates
-        for candidate in candidates:
-            candidate_owners.setdefault(candidate, set()).add(mapping.source_id)
-
+        row_candidates[mapping.source_id] = (
+            {item for item in raw_candidates if isinstance(item, str)}
+            if isinstance(raw_candidates, list) else set()
+        )
     colliding_candidates = {
         candidate for candidate, owners in candidate_owners.items() if len(owners) > 1
     }
