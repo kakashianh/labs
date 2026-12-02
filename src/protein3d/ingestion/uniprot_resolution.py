@@ -491,7 +491,12 @@ def run_accession_resolution(
         }
         if not _validate_mapping_payload(payload, accessions):
             raise UniProtMappingError("UniProt ID Mapping response failed completeness validation")
-        _atomic_write_json(path, payload)
+        if payload["failed_ids"]:
+            failure_key = hashlib.sha256(str(payload["job_id"]).encode()).hexdigest()[:12]
+            failure_path = path.with_name(f"{path.stem}.failed-{failure_key}.json")
+            _atomic_write_json(failure_path, payload)
+        else:
+            _atomic_write_json(path, payload)
 
     if not _validate_mapping_payload(payload, accessions):
         raise UniProtMappingError("Cached UniProt ID Mapping snapshot is incomplete or malformed")
