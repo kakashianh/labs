@@ -8,9 +8,11 @@ from types import SimpleNamespace
 import pytest
 
 from protein3d.cli import build_parser
+from protein3d.config import Settings
 from protein3d.ingestion.uniprot_resolution import (
     UniProtMappingError,
     _atomic_write_json,
+    _cache_path,
     _chunk_accessions,
     _cross_chunk_candidate_owners,
     _ensure_no_failed_ids,
@@ -18,6 +20,7 @@ from protein3d.ingestion.uniprot_resolution import (
     _store_mapping_snapshot,
     _validate_mapping_payload,
     UniProtIdMappingClient,
+    run_accession_resolution,
 )
 
 
@@ -241,3 +244,144 @@ def test_failed_refresh_writes_sidecar_and_preserves_active_cache(tmp_path) -> N
     assert evidence_path != target
     assert target.read_text(encoding="utf-8") == json.dumps(previous)
     assert json.loads(evidence_path.read_text(encoding="utf-8")) == failure
+
+
+class _FakeSession:
+    def __init__(self, accession: str) -> None:
+        protein_id = "00000000-0000-0000-0000-000000000001"
+        original_mapping = SimpleNamespace(source_id=accession, protein_id=protein_id)
+        protein = SimpleNamespace(
+            protein_id=protein_id,
+            canonical_accession=accession,
+            organism_id="9606",
+        )
+        self.original_rows = [(original_mapping, protein)]
+        self.added = []
+        self._scalars_calls = 0
+
+    def execute(self, statement):
+        return SimpleNamespace(all=lambda: self.original_rows)
+
+    def scalar(self, statement):
+        return None
+
+    def add(self, row) -> None:
+        self.added.append(row)
+
+    def flush(self) -> None:
+        return None
+
+    def scalars(self, statement):
+        self._scalars_calls += 1
+        rows = [] if self._scalars_calls == 1 and self._will_query_candidate() else self.added
+        return SimpleNamespace(all=lambda: rows)
+
+    def _will_query_candidate(self) -> bool:
+        return self._has_candidate_query
+
+    @property
+    def _has_candidate_query(self) -> bool:
+        return getattr(self, "candidate_query", False)
+
+
+class _FakeMappingClient:
+    def __init__(self, grouped, failed_ids, source_version: str) -> None:
+        self.grouped = grouped
+        self.failed_ids = failed_ids
+        self.source_version = source_version
+        self.last_job_id = "fresh-job-123"
+        self.calls = 0
+
+    def map_accessions(self, accessions):
+        self.calls += 1
+        return self.grouped, self.failed_ids, self.source_version
+
+
+def _cache_payload(accessions: list[str]) -> dict:
+    return {
+        "cache_schema_version": 2,
+        "accessions": accessions,
+        "source_version": "cached-release",
+        "retrieved_at": "2026-12-02T10:00:00+00:00",
+        "job_id": "cached-job",
+        "results": {},
+        "failed_ids": [],
+        "no_result_ids": accessions,
+    }
+
+
+@pytest.mark.unit
+def test_resolution_uses_valid_cache_without_calling_api(tmp_path) -> None:
+    accession = "A0A024QZ33"
+    path = _cache_path(tmp_path, [accession])
+    _atomic_write_json(path, _cache_payload([accession]))
+    session = _FakeSession(accession)
+    client = _FakeMappingClient({}, set(), "unused")
+
+    summary = run_accession_resolution(
+        session, Settings(uniprot_taxonomy_id=9606), cache_dir=tmp_path, client=client
+    )
+
+    assert client.calls == 0
+    assert summary.cache_source == "cache"
+    assert summary.cache_hits == 1
+    assert summary.unresolved == 1
+    assert session.added[0].mapping_status == "unresolved"
+
+
+@pytest.mark.unit
+def test_refresh_bypasses_cache_and_replaces_snapshot_after_success(tmp_path) -> None:
+    accession = "A0A024QZ33"
+    path = _cache_path(tmp_path, [accession])
+    _atomic_write_json(path, _cache_payload([accession]))
+    session = _FakeSession(accession)
+    session.candidate_query = True
+    client = _FakeMappingClient(
+        {
+            accession: [
+                {"primaryAccession": "P06493", "organism": {"taxonId": 9606}}
+            ]
+        },
+        set(),
+        "fresh-release",
+    )
+
+    summary = run_accession_resolution(
+        session,
+        Settings(uniprot_taxonomy_id=9606),
+        cache_dir=tmp_path,
+        refresh_cache=True,
+        client=client,
+    )
+
+    refreshed = json.loads(path.read_text(encoding="utf-8"))
+    assert client.calls == 1
+    assert summary.cache_source == "live"
+    assert summary.job_id == "fresh-job-123"
+    assert summary.resolved == 1
+    assert refreshed["source_version"] == "fresh-release"
+    assert session.added[0].protein_id == session.original_rows[0][1].protein_id
+
+
+@pytest.mark.unit
+def test_failed_refresh_preserves_previous_cache_and_does_not_write_rows(tmp_path) -> None:
+    accession = "A0A024QZ33"
+    path = _cache_path(tmp_path, [accession])
+    previous = _cache_payload([accession])
+    _atomic_write_json(path, previous)
+    session = _FakeSession(accession)
+    client = _FakeMappingClient({}, {accession}, "failed-release")
+
+    with pytest.raises(UniProtMappingError, match="no database rows were written"):
+        run_accession_resolution(
+            session,
+            Settings(uniprot_taxonomy_id=9606),
+            cache_dir=tmp_path,
+            refresh_cache=True,
+            client=client,
+        )
+
+    assert client.calls == 1
+    assert session.added == []
+    assert json.loads(path.read_text(encoding="utf-8")) == previous
+    assert list(tmp_path.glob("*.failed-*.json"))
