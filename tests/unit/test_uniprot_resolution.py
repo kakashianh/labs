@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import cast
 from types import SimpleNamespace
 from typing import Any
 
@@ -24,6 +25,8 @@ from protein3d.ingestion.uniprot_resolution import (
     _validate_mapping_payload,
     run_accession_resolution,
 )
+from protein3d.metadata.models import ProteinIdMapping
+from sqlalchemy.orm import Session
 
 
 @pytest.mark.unit
@@ -114,7 +117,7 @@ def test_candidate_ownership_detects_cross_chunk_many_to_one() -> None:
         mapping_evidence=json.dumps({"candidates": ["Q9Y6K9"]}),
     )
     rows = [first, second, third]
-    owners = _cross_chunk_candidate_owners(rows)  # type: ignore[arg-type]
+    owners = _cross_chunk_candidate_owners(cast(list[ProteinIdMapping], rows))
     assert owners["P06493"] == {"A0A024QZ33", "A0A024QZ42"}
     assert owners["Q9Y6K9"] == {"A0A024QZP7"}
 
@@ -122,13 +125,13 @@ def test_candidate_ownership_detects_cross_chunk_many_to_one() -> None:
 @pytest.mark.unit
 def test_candidate_ownership_ignores_malformed_evidence() -> None:
     row = SimpleNamespace(source_id="A0A024QZ33", mapping_evidence="{invalid")
-    owners = _cross_chunk_candidate_owners([row])  # type: ignore[arg-type]
+    owners = _cross_chunk_candidate_owners(cast(list[ProteinIdMapping], [row]))
     assert owners == {}
 
 
 @pytest.mark.unit
 def test_valid_cache_payload_requires_exact_outcome_partition() -> None:
-    payload = {
+    payload: dict[str, Any] = {
         "cache_schema_version": 2,
         "accessions": ["A0A024QZ33", "A0A024QZ42"],
         "source_version": "2026_04",
@@ -182,7 +185,9 @@ def test_cli_exposes_explicit_cache_refresh_flag() -> None:
 def test_mapping_client_preserves_service_failed_ids_and_job_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def fake_request(url, *, data, timeout, retries):
+    def fake_request(
+        url: str, *, data: bytes | None, timeout: float, retries: int
+    ) -> tuple[Any, dict[str, str]]:
         if url.endswith("/idmapping/run"):
             return {"jobId": "job-123"}, {}
         if "/idmapping/status/" in url:
@@ -225,7 +230,7 @@ def test_failed_atomic_replace_keeps_previous_cache_snapshot(
     target = tmp_path / "snapshot.json"
     target.write_text('{"old": true}', encoding="utf-8")
 
-    def fail_replace(self, target_path):
+    def fail_replace(self: Path, target_path: Path) -> Path:
         raise OSError("simulated replace failure")
 
     monkeypatch.setattr("pathlib.Path.replace", fail_replace)
@@ -324,7 +329,10 @@ def test_resolution_uses_valid_cache_without_calling_api(tmp_path: Path) -> None
     client = _FakeMappingClient({}, set(), "unused")
 
     summary = run_accession_resolution(
-        session, Settings(uniprot_taxonomy_id=9606), cache_dir=tmp_path, client=client
+        cast(Session, session),
+        Settings(uniprot_taxonomy_id=9606),
+        cache_dir=tmp_path,
+        client=cast(UniProtIdMappingClient, client),
     )
 
     assert client.calls == 0
@@ -348,11 +356,11 @@ def test_refresh_bypasses_cache_and_replaces_snapshot_after_success(tmp_path: Pa
     )
 
     summary = run_accession_resolution(
-        session,
+        cast(Session, session),
         Settings(uniprot_taxonomy_id=9606),
         cache_dir=tmp_path,
         refresh_cache=True,
-        client=client,
+        client=cast(UniProtIdMappingClient, client),
     )
 
     refreshed = json.loads(path.read_text(encoding="utf-8"))
@@ -375,11 +383,11 @@ def test_failed_refresh_preserves_previous_cache_and_does_not_write_rows(tmp_pat
 
     with pytest.raises(UniProtMappingError, match="no database rows were written"):
         run_accession_resolution(
-            session,
+            cast(Session, session),
             Settings(uniprot_taxonomy_id=9606),
             cache_dir=tmp_path,
             refresh_cache=True,
-            client=client,
+            client=cast(UniProtIdMappingClient, client),
         )
 
     assert client.calls == 1
