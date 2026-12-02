@@ -15,8 +15,10 @@ from protein3d.ingestion.uniprot_resolution import (
 
 @pytest.mark.unit
 def test_chunk_selection_covers_sorted_sample_without_overlap() -> None:
-    cohort = ["Q9Y6K9", "P06493", "A0A024QZ33", "A0A024QZ42", "A0A024QZP7",
-              "A0A024QZW4", "A0A024QZX5", "A0A024R0K5", "A0A024R0Y4", "A0A024R214"]
+    cohort = [
+        "Q9Y6K9", "P06493", "A0A024QZ33", "A0A024QZ42", "A0A024QZP7",
+        "A0A024QZW4", "A0A024QZX5", "A0A024R0K5", "A0A024R0Y4", "A0A024R214",
+    ]
     chunks = [
         _chunk_accessions(cohort, sample_limit=10, chunk_size=2, chunk_index=index)
         for index in range(5)
