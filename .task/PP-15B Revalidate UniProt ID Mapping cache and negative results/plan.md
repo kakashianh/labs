@@ -24,41 +24,41 @@ Non-goals:
 
 ### Step 1 — CLI cache refresh control
 
-- [ ] Add `--refresh-cache` to `uniprot-resolve`.
-- [ ] Thread the option through the CLI into `run_accession_resolution`.
-- [ ] When enabled, bypass an existing cache entry and submit a new ID Mapping job for exactly the selected chunk.
-- [ ] Atomically replace the cache snapshot only after the API response has been completely retrieved and validated.
-- [ ] When disabled (default), preserve current cache-hit behavior.
+- [x] Add `--refresh-cache` to `uniprot-resolve`.
+- [x] Thread the option through the CLI into `run_accession_resolution`.
+- [x] When enabled, bypass an existing cache entry and submit a new ID Mapping job for exactly the selected chunk.
+- [x] Atomically replace the cache snapshot only after the API response has been completely retrieved and validated.
+- [x] When disabled (default), preserve current cache-hit behavior.
 - [ ] Keep `--sample-limit`, `--chunk-size`, and zero-based `--chunk-index` semantics unchanged.
 
 ### Step 2 — Preserve and classify API response completeness
 
-- [ ] Preserve `failedIds` returned by the ID Mapping status response in the cached payload, rather than discarding it.
-- [ ] Validate that every requested accession is accounted for by either one or more returned targets or an explicit service-level failed ID.
-- [ ] Treat an accession listed in `failedIds` as an incomplete/API failure outcome, not as proof that the accession is deleted or has no replacement.
-- [ ] Do not persist an incomplete/API failure outcome as `unresolved`. Fail the chunk before DB writes (or use an explicitly documented safe partial-result policy that cannot misclassify failed IDs).
-- [ ] A requested accession with no target and not listed in `failedIds` may be classified as `unresolved` under the existing conservative policy.
-- [ ] Keep source release, retrieval timestamp, requested accession list, returned targets, and failure evidence together in the cache payload.
+- [x] Preserve `failedIds` returned by the ID Mapping status response in failure-evidence snapshots, rather than discarding it.
+- [x] Validate that each requested accession belongs to exactly one response outcome: returned targets, explicit service-level failed ID, or no-target result.
+- [x] Treat an accession listed in `failedIds` as an incomplete/API failure outcome, not as proof that the accession is deleted or has no replacement.
+- [x] Do not persist an incomplete/API failure outcome as `unresolved`. Fail the chunk before DB writes.
+- [x] A requested accession with no target and not listed in `failedIds` may be classified as `unresolved` under the existing conservative policy.
+- [x] Keep source release, retrieval timestamp, requested accession list, returned targets, and failure evidence together in cache snapshots.
 
 ### Step 3 — Cache correctness and provenance
 
-- [ ] Validate cached payload structure and exact accession-set equality before using it.
-- [ ] Reject malformed or incomplete cache entries and fetch fresh data rather than interpreting missing fields as empty mapping results.
-- [ ] Record whether a result was served from cache or fetched live in command summary/log output.
-- [ ] Preserve deterministic cache identity for the same UTC date and exact chunk, while ensuring `--refresh-cache` replaces only that chunk's snapshot.
-- [ ] Write cache files atomically; never leave a partially written authoritative cache after interruption.
-- [ ] Do not log credentials or environment secrets.
+- [x] Validate cached payload structure and exact accession-set equality before using it.
+- [x] Reject malformed or incomplete cache entries and fetch fresh data rather than interpreting missing fields as empty mapping results.
+- [x] Record whether a result was served from cache or fetched live in command summary/log output.
+- [x] Preserve deterministic cache identity for the same UTC date and exact chunk, while ensuring `--refresh-cache` replaces only that chunk's snapshot.
+- [x] Write cache files atomically; never leave a partially written authoritative cache after interruption.
+- [x] Do not log credentials or environment secrets.
 
 ### Step 4 — Regression tests
 
-- [ ] Default mode uses a valid cache and does not call the API client.
-- [ ] `--refresh-cache` bypasses a valid cache and calls the API client exactly once for the selected chunk.
-- [ ] A successful refresh replaces the cache payload; a failed refresh leaves the previous valid cache intact.
-- [ ] A malformed or incomplete cache is not treated as an authoritative empty result.
-- [ ] Explicit `failedIds` are not persisted as `unresolved` mappings.
-- [ ] Genuine no-target/no-failed-ID results remain `unresolved` with the existing reason.
-- [ ] Chunk slicing, cross-chunk collision reconciliation, UUID preservation, and idempotent reruns remain unchanged.
-- [ ] Add CLI parsing and summary-output coverage for the refresh flag and cache/live source.
+- [x] Default mode uses a valid cache and does not call the API client.
+- [x] `--refresh-cache` bypasses a valid cache and calls the API client exactly once for the selected chunk.
+- [x] A successful refresh replaces the cache payload; a failed refresh leaves the previous valid cache intact (failed-ID evidence is stored in a separate sidecar).
+- [x] A malformed or incomplete cache is not treated as an authoritative empty result.
+- [x] Explicit `failedIds` are not persisted as `unresolved` mappings.
+- [x] Genuine no-target/no-failed-ID results remain `unresolved` with the existing reason.
+- [x] Chunk slicing, cross-chunk collision reconciliation, UUID preservation, and idempotent reruns remain unchanged.
+- [x] Add CLI parsing and summary-output coverage for the refresh flag and cache/live source.
 
 ### Step 5 — Live validation
 
@@ -115,5 +115,7 @@ Do not run chunks concurrently. Stop on a non-zero exit code and inspect the log
 - **Data integrity:** do not mutate the original `uniprot` cohort rows or their protein UUIDs.
 
 ## 7. Completion notes
+
+Implementation is on `feat/pp15b-uniprot-cache-revalidation`: explicit refresh flag, schema-versioned and validated snapshots, atomic writes, cache/live provenance, job ID reporting, and safe handling of service `failedIds`. Failed-ID responses are written to a separate evidence sidecar so an existing valid active cache is not overwritten; the chunk raises before any database write. Unit coverage includes cache hits/bypass, successful replacement, failed-refresh preservation, outcome partition validation, client failed-ID retention, atomic replacement, CLI parsing, and original UUID preservation. CI and live validation remain pending.
 
 Record implementation commit/PR, CI run, exact chunk commands, UniProt job IDs, release/snapshot metadata, cache hit/miss/refresh counts, per-accession outcomes, database before/after counts, and UUID-integrity query results. Keep upstream API failures distinct from genuine unresolved biological identifiers.
