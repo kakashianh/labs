@@ -103,6 +103,11 @@ def build_parser() -> argparse.ArgumentParser:
     resolve.add_argument("--sample-limit", type=int, default=None)
     resolve.add_argument("--chunk-size", type=int, default=None)
     resolve.add_argument("--chunk-index", type=int, default=None)
+    resolve.add_argument(
+        "--refresh-cache",
+        action="store_true",
+        help="bypass the selected chunk cache and submit a fresh UniProt ID Mapping job",
+    )
     go = commands.add_parser(
         "uniprot-go",
         help="retrieve and persist evidence-bearing UniProt GO annotations",
@@ -135,7 +140,9 @@ def main() -> int:
             args.sample_limit, args.all, args.proteome, args.taxonomy_id, args.manifest
         )
     if args.command == "uniprot-resolve":
-        return _run_uniprot_resolve(args.sample_limit, args.chunk_size, args.chunk_index)
+        return _run_uniprot_resolve(
+            args.sample_limit, args.chunk_size, args.chunk_index, args.refresh_cache
+        )
     if args.command == "uniprot-go":
         return _run_uniprot_go(args.sample_limit)
     return 0
@@ -314,7 +321,10 @@ def _run_string_crawl(
 
 
 def _run_uniprot_resolve(
-    sample_limit: int | None, chunk_size: int | None = None, chunk_index: int | None = None
+    sample_limit: int | None,
+    chunk_size: int | None = None,
+    chunk_index: int | None = None,
+    refresh_cache: bool = False,
 ) -> int:
     from protein3d.ingestion.uniprot_resolution import run_accession_resolution
     from protein3d.metadata.database import build_engine, build_session_factory, session_scope
@@ -330,6 +340,7 @@ def _run_uniprot_resolve(
                 sample_limit=sample_limit,
                 chunk_size=chunk_size,
                 chunk_index=chunk_index,
+                refresh_cache=refresh_cache,
             )
         print(
             "UniProt accession resolution finished: "
@@ -338,6 +349,8 @@ def _run_uniprot_resolve(
             f"unresolved={summary.unresolved}, inserted={summary.mapping_rows_inserted}, "
             f"updated={summary.mapping_rows_updated}, cache_hits={summary.cache_hits}, "
             f"source_version={summary.source_version}, "
+            f"result_source={summary.cache_source}, job_id={summary.job_id}, "
+            f"refresh_cache={refresh_cache}, "
             f"chunk_size={chunk_size}, chunk_index={chunk_index}"
         )
         return 0 if summary.ambiguous == 0 and summary.unresolved == 0 else 2

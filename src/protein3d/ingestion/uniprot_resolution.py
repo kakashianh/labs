@@ -11,6 +11,7 @@ import hashlib
 import json
 import re
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -59,6 +60,8 @@ class ResolutionSummary:
     mapping_rows_updated: int
     cache_hits: int
     source_version: str
+    cache_source: str
+    job_id: str | None
 
 
 def _request_json(
@@ -125,6 +128,7 @@ class UniProtIdMappingClient:
         self.retries = max_retries
         self.poll_interval = poll_interval_seconds
         self.max_polls = max_polls
+        self.last_job_id: str | None = None
 
     def map_accessions(
         self, accessions: list[str]
@@ -149,6 +153,7 @@ class UniProtIdMappingClient:
         job_id = payload.get("jobId") if isinstance(payload, dict) else None
         if not isinstance(job_id, str) or not job_id:
             raise UniProtMappingError("UniProt ID Mapping submit response has no jobId")
+        self.last_job_id = job_id
         status_payload: Any = None
         for poll in range(self.max_polls):
             status_payload, _ = _request_json(
@@ -181,9 +186,13 @@ class UniProtIdMappingClient:
             page, headers = _request_json(
                 results_url, data=None, timeout=self.timeout, retries=self.retries
             )
-            if not isinstance(page, dict) or not isinstance(page.get("results", []), list):
-                raise UniProtMappingError("Invalid UniProt ID Mapping results payload")
-            results.extend(item for item in page.get("results", []) if isinstance(item, dict))
+            if not isinstance(page, dict) or not isinstance(page.get("results"), list):
+                raise UniProtMappingError(
+                    "Invalid or incomplete UniProt ID Mapping results payload"
+                )
+            if any(not isinstance(item, dict) for item in page["results"]):
+                raise UniProtMappingError("UniProt ID Mapping results contain a malformed record")
+            results.extend(page["results"])
             link = headers.get("link", "")
             match = re.search(r'<([^>]+)>;\s*rel="next"', link)
             results_url = match.group(1) if match else ""
@@ -194,11 +203,13 @@ class UniProtIdMappingClient:
             if isinstance(source_id, str) and isinstance(target, dict):
                 grouped.setdefault(source_id, []).append(target)
         failed = status_payload.get("failedIds", [])
-        failed_ids = (
-            {value for value in failed if isinstance(value, str)}
-            if isinstance(failed, list)
-            else set()
-        )
+        if not isinstance(failed, list) or any(not isinstance(value, str) for value in failed):
+            raise UniProtMappingError("UniProt ID Mapping returned malformed failedIds")
+        failed_ids = set(failed)
+        if not failed_ids.issubset(set(unique)):
+            raise UniProtMappingError(
+                "UniProt ID Mapping failedIds contains an unrequested accession"
+            )
         release = headers.get("x-uniprot-release") or "api-unversioned"
         return grouped, failed_ids, release
 
@@ -297,7 +308,7 @@ def _chunk_accessions(
     return selected
 
 
-def _cross_chunk_candidate_owners(rows: list[ProteinIdMapping]) -> dict[str, set[str]]:
+def _cross_chunk_candidate_owners(rows: Sequence[ProteinIdMapping]) -> dict[str, set[str]]:
     """Return candidate accession owners from persisted resolution evidence."""
     owners: dict[str, set[str]] = {}
     for mapping in rows:
@@ -329,6 +340,97 @@ def _cache_path(cache_dir: Path, accessions: list[str]) -> Path:
     return cache_dir / f"{key}.json"
 
 
+def _validate_mapping_payload(payload: Any, accessions: list[str]) -> bool:
+    """Validate cache/API snapshot shape and its complete outcome partition."""
+    if not isinstance(payload, dict) or payload.get("cache_schema_version") != 2:
+        return False
+    if payload.get("accessions") != accessions:
+        return False
+    if not isinstance(payload.get("source_version"), str) or not payload["source_version"]:
+        return False
+    if not isinstance(payload.get("retrieved_at"), str) or not payload["retrieved_at"]:
+        return False
+    if not isinstance(payload.get("job_id"), str) or not payload["job_id"]:
+        return False
+    results = payload.get("results")
+    failed_ids = payload.get("failed_ids")
+    no_result_ids = payload.get("no_result_ids")
+    if (
+        not isinstance(results, dict)
+        or not isinstance(failed_ids, list)
+        or not isinstance(no_result_ids, list)
+    ):
+        return False
+    if any(key not in accessions or not isinstance(value, list) for key, value in results.items()):
+        return False
+    if any(not isinstance(item, dict) for values in results.values() for item in values):
+        return False
+    if any(
+        not isinstance(item, str) or item not in accessions for item in failed_ids + no_result_ids
+    ):
+        return False
+    result_ids = set(results)
+    failed_set, no_result_set = set(failed_ids), set(no_result_ids)
+    overlap_count = sum(
+        bool(left & right)
+        for left, right in (
+            (result_ids, failed_set),
+            (result_ids, no_result_set),
+            (failed_set, no_result_set),
+        )
+    )
+    return (
+        len(failed_ids) == len(failed_set)
+        and len(no_result_ids) == len(no_result_set)
+        and overlap_count == 0
+        and result_ids | failed_set | no_result_set == set(accessions)
+    )
+
+
+def _load_cache_snapshot(
+    path: Path, accessions: list[str], *, refresh_cache: bool
+) -> dict[str, Any] | None:
+    """Return only a complete matching cache snapshot; refresh always bypasses it."""
+    if refresh_cache or not path.exists():
+        return None
+    try:
+        cached = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+    return cached if _validate_mapping_payload(cached, accessions) else None
+
+
+def _ensure_no_failed_ids(payload: dict[str, Any]) -> None:
+    """Stop before persistence when UniProt explicitly reports failed source IDs."""
+    failed_ids = set(payload["failed_ids"])
+    if failed_ids:
+        failed_list = ", ".join(sorted(failed_ids))
+        raise UniProtMappingError(
+            "UniProt ID Mapping service reported failedIds for this chunk; "
+            f"no database rows were written: {failed_list}. Retry with --refresh-cache."
+        )
+
+
+def _store_mapping_snapshot(path: Path, payload: dict[str, Any]) -> Path:
+    """Store complete success as the active cache, failures as sidecar evidence."""
+    if payload["failed_ids"]:
+        failure_key = hashlib.sha256(str(payload["job_id"]).encode()).hexdigest()[:12]
+        path = path.with_name(f"{path.stem}.failed-{failure_key}.json")
+    _atomic_write_json(path, payload)
+    return path
+
+
+def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    """Atomically replace a cache snapshot after its payload is validated."""
+    temporary = path.with_name(f".{path.name}.{time.time_ns()}.tmp")
+    try:
+        temporary.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
+        temporary.replace(path)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+
 def run_accession_resolution(
     session: Session,
     settings: Settings,
@@ -337,6 +439,7 @@ def run_accession_resolution(
     sample_limit: int | None = None,
     chunk_size: int | None = None,
     chunk_index: int | None = None,
+    refresh_cache: bool = False,
     client: UniProtIdMappingClient | None = None,
 ) -> ResolutionSummary:
     """Resolve original PP-12A accessions without changing their UUID or source mapping."""
@@ -370,17 +473,10 @@ def run_accession_resolution(
 
     cache_dir.mkdir(parents=True, exist_ok=True)
     path = _cache_path(cache_dir, accessions)
-    cache_hits = 0
-    if path.exists():
-        cached = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(cached, dict) and cached.get("accessions") == accessions:
-            payload = cached
-            cache_hits = len(accessions)
-        else:
-            payload = {}
-    else:
-        payload = {}
-    if not payload:
+    payload = _load_cache_snapshot(path, accessions, refresh_cache=refresh_cache)
+    cache_hits = len(accessions) if payload is not None else 0
+
+    if payload is None:
         api = client or UniProtIdMappingClient(
             settings.uniprot_api_base_url,
             timeout_seconds=settings.external_request_timeout_seconds,
@@ -388,23 +484,48 @@ def run_accession_resolution(
             poll_interval_seconds=settings.uniprot_mapping_poll_interval_seconds,
             max_polls=settings.uniprot_mapping_max_polls,
         )
-        grouped, _failed, source_version = api.map_accessions(accessions)
+        grouped, failed_ids, source_version = api.map_accessions(accessions)
         retrieved_at = datetime.now(UTC).isoformat()
         if source_version == "api-unversioned":
             source_version = f"api-snapshot:{retrieved_at[:10]}"
+        if not isinstance(grouped, dict) or any(
+            key not in accessions
+            or not isinstance(value, list)
+            or any(not isinstance(item, dict) for item in value)
+            for key, value in grouped.items()
+        ):
+            raise UniProtMappingError("UniProt ID Mapping returned malformed grouped results")
+        if not isinstance(failed_ids, set) or not failed_ids.issubset(set(accessions)):
+            raise UniProtMappingError("UniProt ID Mapping returned invalid failedIds")
+        no_result_ids = sorted(set(accessions) - set(grouped) - failed_ids)
         payload = {
+            "cache_schema_version": 2,
             "accessions": accessions,
             "source_version": source_version,
             "retrieved_at": retrieved_at,
+            "job_id": getattr(api, "last_job_id", None),
             "results": grouped,
+            "failed_ids": sorted(failed_ids),
+            "no_result_ids": no_result_ids,
         }
-        temporary = path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
-        temporary.replace(path)
-    source_version = str(payload.get("source_version", "api-unversioned"))
-    retrieved_at = str(payload.get("retrieved_at", datetime.now(UTC).isoformat()))
-    grouped_raw = payload.get("results", {})
-    grouped = grouped_raw if isinstance(grouped_raw, dict) else {}
+        if not _validate_mapping_payload(payload, accessions):
+            raise UniProtMappingError("UniProt ID Mapping response failed completeness validation")
+        _store_mapping_snapshot(path, payload)
+
+    if not _validate_mapping_payload(payload, accessions):
+        raise UniProtMappingError("Cached UniProt ID Mapping snapshot is incomplete or malformed")
+    failed_ids = set(payload["failed_ids"])
+    if failed_ids:
+        failed_list = ", ".join(sorted(failed_ids))
+        raise UniProtMappingError(
+            "UniProt ID Mapping service reported failedIds for this chunk; "
+            f"no database rows were written: {failed_list}. Retry with --refresh-cache."
+        )
+    source_version = str(payload["source_version"])
+    retrieved_at = str(payload["retrieved_at"])
+    grouped = payload["results"]
+    cache_source = "cache" if cache_hits else "live"
+    job_id = payload["job_id"]
     prepared: list[tuple[str, Protein, AccessionResolution, str | None, list[dict[str, Any]]]] = []
     canonical_owners: dict[str, set[str]] = {}
     for original in accessions:
@@ -556,7 +677,8 @@ def run_accession_resolution(
         raw_candidates = evidence_payload.get("candidates", [])
         row_candidates[mapping.source_id] = (
             {item for item in raw_candidates if isinstance(item, str)}
-            if isinstance(raw_candidates, list) else set()
+            if isinstance(raw_candidates, list)
+            else set()
         )
     colliding_candidates = {
         candidate for candidate, owners in candidate_owners.items() if len(owners) > 1
@@ -600,4 +722,6 @@ def run_accession_resolution(
         mapping_rows_updated=updated,
         cache_hits=cache_hits,
         source_version=source_version,
+        cache_source=cache_source,
+        job_id=job_id,
     )
