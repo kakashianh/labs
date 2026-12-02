@@ -157,7 +157,16 @@ def test_atomic_cache_write_replaces_snapshot_without_temp_file(tmp_path) -> Non
 @pytest.mark.unit
 def test_cli_exposes_explicit_cache_refresh_flag() -> None:
     args = build_parser().parse_args(
-        ["uniprot-resolve", "--sample-limit", "10", "--chunk-size", "2", "--chunk-index", "0", "--refresh-cache"]
+        [
+            "uniprot-resolve",
+            "--sample-limit",
+            "10",
+            "--chunk-size",
+            "2",
+            "--chunk-index",
+            "0",
+            "--refresh-cache",
+        ]
     )
     assert args.refresh_cache is True
 
