@@ -365,8 +365,7 @@ def _validate_mapping_payload(payload: Any, accessions: list[str]) -> bool:
     if any(not isinstance(item, dict) for values in results.values() for item in values):
         return False
     if any(
-        not isinstance(item, str) or item not in accessions
-        for item in failed_ids + no_result_ids
+        not isinstance(item, str) or item not in accessions for item in failed_ids + no_result_ids
     ):
         return False
     result_ids = set(results)
@@ -374,11 +373,7 @@ def _validate_mapping_payload(payload: Any, accessions: list[str]) -> bool:
     return (
         len(failed_ids) == len(failed_set)
         and len(no_result_ids) == len(no_result_set)
-        and not (
-            result_ids & failed_set
-            or result_ids & no_result_set
-            or failed_set & no_result_set
-        )
+        and not (result_ids & failed_set or result_ids & no_result_set or failed_set & no_result_set)
         and result_ids | failed_set | no_result_set == set(accessions)
     )
 
@@ -485,7 +480,8 @@ def run_accession_resolution(
         if source_version == "api-unversioned":
             source_version = f"api-snapshot:{retrieved_at[:10]}"
         if not isinstance(grouped, dict) or any(
-            key not in accessions or not isinstance(value, list)
+            key not in accessions
+            or not isinstance(value, list)
             or any(not isinstance(item, dict) for item in value)
             for key, value in grouped.items()
         ):
@@ -672,7 +668,8 @@ def run_accession_resolution(
         raw_candidates = evidence_payload.get("candidates", [])
         row_candidates[mapping.source_id] = (
             {item for item in raw_candidates if isinstance(item, str)}
-            if isinstance(raw_candidates, list) else set()
+            if isinstance(raw_candidates, list)
+            else set()
         )
     colliding_candidates = {
         candidate for candidate, owners in candidate_owners.items() if len(owners) > 1
