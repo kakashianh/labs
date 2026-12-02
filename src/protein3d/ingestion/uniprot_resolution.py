@@ -200,11 +200,11 @@ class UniProtIdMappingClient:
             if isinstance(source_id, str) and isinstance(target, dict):
                 grouped.setdefault(source_id, []).append(target)
         failed = status_payload.get("failedIds", [])
-        failed_ids = (
-            {value for value in failed if isinstance(value, str)}
-            if isinstance(failed, list)
-            else set()
-        )
+        if not isinstance(failed, list) or any(not isinstance(value, str) for value in failed):
+            raise UniProtMappingError("UniProt ID Mapping returned malformed failedIds")
+        failed_ids = set(failed)
+        if not failed_ids.issubset(set(unique)):
+            raise UniProtMappingError("UniProt ID Mapping failedIds contains an unrequested accession")
         release = headers.get("x-uniprot-release") or "api-unversioned"
         return grouped, failed_ids, release
 
