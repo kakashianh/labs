@@ -77,6 +77,8 @@ class Settings(BaseSettings):
     uniprot_taxonomy_id: int = Field(default=9606, ge=1)
     uniprot_sample_limit: int = Field(default=10, ge=1, le=10_000)
     uniprot_page_size: int = Field(default=500, ge=1, le=500)
+    uniprot_mapping_poll_interval_seconds: float = Field(default=3.0, ge=0, le=300)
+    uniprot_mapping_max_polls: int = Field(default=120, ge=1, le=10_000)
     alphafold_taxonomy_id: int = Field(default=9606, ge=1)
     alphafold_sample_limit: int = Field(default=10, ge=1, le=10_000)
     alphafold_max_coordinate_bytes: int = Field(default=100_000_000, ge=1024)
@@ -128,6 +130,8 @@ class Settings(BaseSettings):
             "uniprot_taxonomy_id": self.uniprot_taxonomy_id,
             "uniprot_sample_limit": self.uniprot_sample_limit,
             "uniprot_page_size": self.uniprot_page_size,
+            "uniprot_mapping_poll_interval_seconds": self.uniprot_mapping_poll_interval_seconds,
+            "uniprot_mapping_max_polls": self.uniprot_mapping_max_polls,
             "alphafold_taxonomy_id": self.alphafold_taxonomy_id,
             "alphafold_sample_limit": self.alphafold_sample_limit,
             "alphafold_max_coordinate_bytes": self.alphafold_max_coordinate_bytes,
