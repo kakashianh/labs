@@ -57,3 +57,17 @@ def test_structure_parse_help_exposes_bounded_options() -> None:
     assert "--limit" in result.stdout
     assert "--manifest" in result.stdout
     assert "--output-dir" in result.stdout
+
+
+@pytest.mark.integration
+def test_uniprot_resolve_help_exposes_chunk_and_refresh_options() -> None:
+    result = subprocess.run(
+        ["uv", "run", "--locked", "protein3d", "uniprot-resolve", "--help"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0
+    assert "--chunk-size" in result.stdout
+    assert "--chunk-index" in result.stdout
+    assert "--refresh-cache" in result.stdout
