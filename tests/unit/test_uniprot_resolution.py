@@ -14,6 +14,7 @@ from protein3d.ingestion.uniprot_resolution import (
     _chunk_accessions,
     _cross_chunk_candidate_owners,
     _ensure_no_failed_ids,
+    _load_cache_snapshot,
     _validate_mapping_payload,
     UniProtIdMappingClient,
 )
@@ -189,3 +190,38 @@ def test_mapping_client_preserves_service_failed_ids_and_job_id(monkeypatch) -> 
     assert failed_ids == {"A0A024QZ33"}
     assert release == "2026_04"
     assert client.last_job_id == "job-123"
+
+
+@pytest.mark.unit
+def test_default_cache_read_uses_only_valid_matching_snapshot(tmp_path) -> None:
+    accessions = ["A0A024QZ33", "A0A024QZ42"]
+    payload = {
+        "cache_schema_version": 2,
+        "accessions": accessions,
+        "source_version": "2026_04",
+        "retrieved_at": "2026-12-02T10:00:00+00:00",
+        "job_id": "job-123",
+        "results": {},
+        "failed_ids": [],
+        "no_result_ids": accessions,
+    }
+    path = tmp_path / "snapshot.json"
+    _atomic_write_json(path, payload)
+    assert _load_cache_snapshot(path, accessions, refresh_cache=False) == payload
+    assert _load_cache_snapshot(path, accessions, refresh_cache=True) is None
+    assert _load_cache_snapshot(path, accessions[:1], refresh_cache=False) is None
+
+
+@pytest.mark.unit
+def test_failed_atomic_replace_keeps_previous_cache_snapshot(tmp_path, monkeypatch) -> None:
+    target = tmp_path / "snapshot.json"
+    target.write_text('{"old": true}', encoding="utf-8")
+
+    def fail_replace(self, target_path):
+        raise OSError("simulated replace failure")
+
+    monkeypatch.setattr("pathlib.Path.replace", fail_replace)
+    with pytest.raises(OSError, match="simulated replace failure"):
+        _atomic_write_json(target, {"new": True})
+    assert json.loads(target.read_text(encoding="utf-8")) == {"old": True}
+    assert list(tmp_path.iterdir()) == [target]
