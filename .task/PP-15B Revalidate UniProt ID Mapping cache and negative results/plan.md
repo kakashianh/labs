@@ -102,7 +102,7 @@ Do not run chunks concurrently. Stop on a non-zero exit code and inspect the log
 - [ ] Default execution still reuses a valid cache.
 - [ ] Service-reported failed IDs cannot silently become authoritative unresolved mappings.
 - [ ] Cache writes are atomic and failed refreshes do not destroy the previous valid snapshot.
-- [ ] All new and existing relevant unit/integration tests pass in CI.
+- [x] All new and existing relevant unit/integration tests pass in CI (run `46895536331`).
 - [ ] Live results for all 10 cohort accessions are inspectable and reproducible.
 - [ ] Original accession values, protein UUIDs, strict taxonomy/cardinality policy, and PP-14 exact `UniProt_AC` matching remain unchanged.
 
@@ -116,6 +116,6 @@ Do not run chunks concurrently. Stop on a non-zero exit code and inspect the log
 
 ## 7. Completion notes
 
-Implementation is on `feat/pp15b-uniprot-cache-revalidation`: explicit refresh flag, schema-versioned and validated snapshots, atomic writes, cache/live provenance, job ID reporting, and safe handling of service `failedIds`. Failed-ID responses are written to a separate evidence sidecar so an existing valid active cache is not overwritten; the chunk raises before any database write. Unit coverage includes cache hits/bypass, successful replacement, failed-refresh preservation, outcome partition validation, client failed-ID retention, atomic replacement, CLI parsing, and original UUID preservation. CI and live validation remain pending.
+Implementation is on `feat/pp15b-uniprot-cache-revalidation`, PR [#46](https://github.com/kakashianh/labs/pull/46): explicit refresh flag, schema-versioned and validated snapshots, atomic writes, cache/live provenance, job ID reporting, and safe handling of service `failedIds`. Failed-ID responses are written to a separate evidence sidecar so an existing valid active cache is not overwritten; the chunk raises before any database write. Unit coverage includes cache hits/bypass, successful replacement, failed-refresh preservation, outcome partition validation, client failed-ID retention, atomic replacement, CLI parsing, and original UUID preservation. CI run `46895536331` passed Ruff lint, Ruff format, Mypy, unit tests, PostgreSQL integration tests, package/CLI smoke checks, and Docker Compose validation. Live UniProt validation remains pending.
 
 Record implementation commit/PR, CI run, exact chunk commands, UniProt job IDs, release/snapshot metadata, cache hit/miss/refresh counts, per-accession outcomes, database before/after counts, and UUID-integrity query results. Keep upstream API failures distinct from genuine unresolved biological identifiers.
