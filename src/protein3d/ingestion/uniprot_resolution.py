@@ -15,7 +15,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, NotRequired, TypedDict
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
@@ -63,6 +63,17 @@ class ResolutionSummary:
     cache_source: str
     job_id: str | None
     metadata_lookups: int
+
+
+class NormalizedTarget(TypedDict):
+    primaryAccession: str
+    organism: dict[str, int]
+    target_accession: str
+    raw_target: str | dict[str, Any]
+    metadata_source: Literal["idmapping", "uniprotkb_rest"]
+    metadata_retrieved_at: str
+    metadata_outcome: Literal["verified"]
+    entryType: NotRequired[str | None]
 
 
 def _request_json(
@@ -260,14 +271,15 @@ def _normalize_mapping_targets(
     grouped: dict[str, list[Any]],
     *,
     client: UniProtIdMappingClient,
-) -> tuple[dict[str, list[dict[str, Any]]], int]:
+    retrieved_at: str,
+) -> tuple[dict[str, list[NormalizedTarget]], int]:
     """Normalize raw string/object targets and verify taxonomy metadata."""
-    normalized: dict[str, list[dict[str, Any]]] = {}
-    metadata_cache: dict[str, dict[str, Any]] = {}
+    normalized: dict[str, list[NormalizedTarget]] = {}
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] = {}
     lookup_count = 0
 
     for source_id, raw_targets in grouped.items():
-        normalized_targets: list[dict[str, Any]] = []
+        normalized_targets: list[NormalizedTarget] = []
         for raw_target in raw_targets:
             if isinstance(raw_target, str):
                 target_accession = raw_target.strip()
@@ -306,14 +318,16 @@ def _normalize_mapping_targets(
                     "organism": {"taxonId": taxon},
                     "entryType": object_target.get("entryType"),
                 }
-                metadata_source = "idmapping"
+                metadata_timestamp = retrieved_at
+                metadata_source: Literal["idmapping", "uniprotkb_rest"] = "idmapping"
             else:
                 if target_accession not in metadata_cache:
-                    metadata_cache[target_accession] = client.get_entry_metadata(
-                        target_accession
+                    metadata_cache[target_accession] = (
+                        client.get_entry_metadata(target_accession),
+                        datetime.now(UTC).isoformat(),
                     )
                     lookup_count += 1
-                metadata = metadata_cache[target_accession]
+                metadata, metadata_timestamp = metadata_cache[target_accession]
                 metadata_source = "uniprotkb_rest"
 
             normalized_targets.append(
@@ -322,6 +336,8 @@ def _normalize_mapping_targets(
                     "target_accession": target_accession,
                     "raw_target": raw_target,
                     "metadata_source": metadata_source,
+                    "metadata_retrieved_at": metadata_timestamp,
+                    "metadata_outcome": "verified",
                 }
             )
         if normalized_targets:
@@ -506,6 +522,8 @@ def _validate_mapping_payload(payload: Any, accessions: list[str]) -> bool:
                 or not isinstance(item.get("target_accession"), str)
                 or not re.fullmatch(r"[A-Z0-9]{6,10}", item["target_accession"])
                 or not isinstance(item.get("raw_target"), (str, dict))
+                or not isinstance(item.get("metadata_retrieved_at"), str)
+                or item.get("metadata_outcome") != "verified"
             ):
                 return False
     for source_id, raw_targets in results.items():
@@ -673,6 +691,7 @@ def run_accession_resolution(
             normalized_results, metadata_lookups = _normalize_mapping_targets(
                 grouped,
                 client=api,
+                retrieved_at=retrieved_at,
             )
         except UniProtMappingError as exc:
             failure_payload = {
