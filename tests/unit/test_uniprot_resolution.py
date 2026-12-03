@@ -354,6 +354,98 @@ def test_object_target_without_taxonomy_uses_uniprotkb_metadata(tmp_path: Path) 
 
 
 @pytest.mark.unit
+def test_object_target_with_verified_taxonomy_uses_fast_path(tmp_path: Path) -> None:
+    accession = "A0A024QZ33"
+    session = _FakeSession(accession)
+    session.candidate_query = True
+    client = _FakeMappingClient(
+        {
+            accession: [
+                {
+                    "primaryAccession": "P06493",
+                    "organism": {"taxonId": 9606},
+                    "entryType": "UniProtKB reviewed (Swiss-Prot)",
+                }
+            ]
+        },
+        set(),
+        "fresh-release",
+    )
+
+    summary = run_accession_resolution(
+        cast(Session, session),
+        Settings(uniprot_taxonomy_id=9606),
+        cache_dir=tmp_path,
+        refresh_cache=True,
+        client=cast(UniProtIdMappingClient, client),
+    )
+
+    assert summary.resolved == 1
+    assert summary.metadata_lookups == 0
+    assert client.metadata_calls == []
+
+
+@pytest.mark.unit
+def test_duplicate_targets_collapse_to_one_candidate(tmp_path: Path) -> None:
+    accession = "A0A024QZ33"
+    session = _FakeSession(accession)
+    session.candidate_query = True
+    client = _FakeMappingClient(
+        {accession: ["P06493", "P06493"]},
+        set(),
+        "fresh-release",
+    )
+    client.metadata["P06493"] = {
+        "primaryAccession": "P06493",
+        "organism": {"taxonId": 9606},
+    }
+
+    summary = run_accession_resolution(
+        cast(Session, session),
+        Settings(uniprot_taxonomy_id=9606),
+        cache_dir=tmp_path,
+        refresh_cache=True,
+        client=cast(UniProtIdMappingClient, client),
+    )
+
+    assert summary.resolved == 1
+    assert summary.metadata_lookups == 1
+    assert client.metadata_calls == ["P06493"]
+
+
+@pytest.mark.unit
+def test_multiple_verified_candidates_remain_ambiguous(tmp_path: Path) -> None:
+    accession = "A0A024QZ33"
+    session = _FakeSession(accession)
+    client = _FakeMappingClient(
+        {accession: ["P06493", "Q9Y6K9"]},
+        set(),
+        "fresh-release",
+    )
+    client.metadata["P06493"] = {
+        "primaryAccession": "P06493",
+        "organism": {"taxonId": 9606},
+    }
+    client.metadata["Q9Y6K9"] = {
+        "primaryAccession": "Q9Y6K9",
+        "organism": {"taxonId": 9606},
+    }
+
+    summary = run_accession_resolution(
+        cast(Session, session),
+        Settings(uniprot_taxonomy_id=9606),
+        cache_dir=tmp_path,
+        refresh_cache=True,
+        client=cast(UniProtIdMappingClient, client),
+    )
+
+    assert summary.ambiguous == 1
+    evidence = json.loads(session.added[0].mapping_evidence)
+    assert evidence["reason"] == "multiple_current_candidates"
+    assert evidence["candidates"] == ["P06493", "Q9Y6K9"]
+
+
+@pytest.mark.unit
 def test_non_human_target_is_rejected_by_taxonomy_policy(tmp_path: Path) -> None:
     accession = "A0A024QZ33"
     session = _FakeSession(accession)
