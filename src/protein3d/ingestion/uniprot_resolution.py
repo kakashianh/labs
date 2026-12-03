@@ -115,9 +115,7 @@ def _request_json(
             last_error = exc
         except (URLError, TimeoutError, json.JSONDecodeError) as exc:
             if attempt >= retries:
-                raise UniProtMappingError(
-                    "UniProt REST request failed after retries"
-                ) from exc
+                raise UniProtMappingError("UniProt REST request failed after retries") from exc
             time.sleep(min(2**attempt, 30))
             last_error = exc
     raise UniProtMappingError("UniProt REST request exhausted retries") from last_error
@@ -146,9 +144,7 @@ class UniProtIdMappingClient:
         self.max_polls = max_polls
         self.last_job_id: str | None = None
 
-    def map_accessions(
-        self, accessions: list[str]
-    ) -> tuple[dict[str, list[Any]], set[str], str]:
+    def map_accessions(self, accessions: list[str]) -> tuple[dict[str, list[Any]], set[str], str]:
         unique = sorted(set(accessions))
         if not unique:
             return {}, set(), "unknown"
