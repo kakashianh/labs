@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -258,6 +259,69 @@ def test_uniprotkb_metadata_client_extracts_primary_accession_and_taxonomy(
     assert metadata["primaryAccession"] == "P06493"
     assert metadata["organism"]["taxonId"] == 9606
     assert requested_urls == ["https://rest.uniprot.org/uniprotkb/P06493.json"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [
+        ({"organism": {"taxonId": 9606}}, "lacks a valid primary accession or taxon ID"),
+        (
+            {"primaryAccession": "P06493", "organism": {"taxonId": "9606"}},
+            "lacks a valid primary accession or taxon ID",
+        ),
+    ],
+)
+def test_uniprotkb_metadata_client_rejects_incomplete_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+    payload: dict[str, Any],
+    message: str,
+) -> None:
+    def fake_request(
+        url: str, *, data: bytes | None, timeout: float, retries: int
+    ) -> tuple[Any, dict[str, str]]:
+        return payload, {}
+
+    monkeypatch.setattr("protein3d.ingestion.uniprot_resolution._request_json", fake_request)
+    with pytest.raises(UniProtMappingError, match=message):
+        UniProtIdMappingClient().get_entry_metadata("P06493")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("failure", "message"),
+    [
+        (HTTPError("https://rest.uniprot.org/uniprotkb/P06493.json", 404, "Not Found", {}, None),
+         "HTTP 404"),
+        (URLError("timed out"), "request failed after retries"),
+        ("malformed-json", "request failed after retries"),
+    ],
+)
+def test_uniprotkb_metadata_client_fails_closed_on_http_timeout_or_malformed_json(
+    monkeypatch: pytest.MonkeyPatch,
+    failure: Exception | str,
+    message: str,
+) -> None:
+    class _Response:
+        headers: dict[str, str] = {}
+
+        def __enter__(self) -> _Response:
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def read(self) -> bytes:
+            return b"{malformed-json"
+
+    def fake_urlopen(request: Any, timeout: float) -> Any:
+        if isinstance(failure, Exception):
+            raise failure
+        return _Response()
+
+    monkeypatch.setattr("protein3d.ingestion.uniprot_resolution.urlopen", fake_urlopen)
+    with pytest.raises(UniProtMappingError, match=message):
+        UniProtIdMappingClient(max_retries=0).get_entry_metadata("P06493")
 
 
 @pytest.mark.unit
