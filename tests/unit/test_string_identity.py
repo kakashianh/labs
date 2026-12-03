@@ -37,11 +37,7 @@ def test_wrong_source_is_rejected() -> None:
     candidate = identity.EnsemblAliasCandidate(
         "9606.ENSP00000363412", "A0A024R161", "Ensembl_HGNC", 9606
     )
-    evidence = [
-        identity.UniProtEnsemblEvidence(
-            "A0A024R161", "ENSP00000363412", 9606, "UniProtKB"
-        )
-    ]
+    evidence = [identity.UniProtEnsemblEvidence("A0A024R161", "ENSP00000363412", 9606, "UniProtKB")]
     assert not identity.verify_ensembl_alias_candidate(
         candidate, evidence, expected_accession="A0A024R161"
     )
