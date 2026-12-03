@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+from http.client import HTTPMessage
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
+from urllib.error import HTTPError, URLError
 
 import pytest
 from sqlalchemy.orm import Session
@@ -131,12 +133,26 @@ def test_candidate_ownership_ignores_malformed_evidence() -> None:
 @pytest.mark.unit
 def test_valid_cache_payload_requires_exact_outcome_partition() -> None:
     payload: dict[str, Any] = {
-        "cache_schema_version": 2,
+        "cache_schema_version": 3,
         "accessions": ["A0A024QZ33", "A0A024QZ42"],
         "source_version": "2026_04",
         "retrieved_at": "2026-12-02T10:00:00+00:00",
         "job_id": "job-123",
         "results": {"A0A024QZ33": [{"primaryAccession": "P06493"}]},
+        "normalized_results": {
+            "A0A024QZ33": [
+                {
+                    "primaryAccession": "P06493",
+                    "organism": {"taxonId": 9606},
+                    "target_accession": "P06493",
+                    "raw_target": {"primaryAccession": "P06493"},
+                    "metadata_source": "idmapping",
+                    "metadata_retrieved_at": "2026-12-02T10:00:00+00:00",
+                    "metadata_outcome": "verified",
+                }
+            ]
+        },
+        "metadata_lookups": 0,
         "failed_ids": [],
         "no_result_ids": ["A0A024QZ42"],
     }
@@ -203,15 +219,371 @@ def test_mapping_client_preserves_service_failed_ids_and_job_id(
 
 
 @pytest.mark.unit
+def test_mapping_client_accepts_string_targets(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_request(
+        url: str, *, data: bytes | None, timeout: float, retries: int
+    ) -> tuple[Any, dict[str, str]]:
+        if url.endswith("/idmapping/run"):
+            return {"jobId": "job-string-target"}, {}
+        if "/idmapping/status/" in url:
+            return {"jobStatus": "FINISHED"}, {}
+        return {"results": [{"from": "A0A024QZ33", "to": "P06493"}]}, {
+            "x-uniprot-release": "2026_04"
+        }
+
+    monkeypatch.setattr("protein3d.ingestion.uniprot_resolution._request_json", fake_request)
+    client = UniProtIdMappingClient(poll_interval_seconds=0, max_polls=1)
+    grouped, failed_ids, _ = client.map_accessions(["A0A024QZ33"])
+    assert grouped == {"A0A024QZ33": ["P06493"]}
+    assert failed_ids == set()
+
+
+@pytest.mark.unit
+def test_uniprotkb_metadata_client_extracts_primary_accession_and_taxonomy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requested_urls: list[str] = []
+
+    def fake_request(
+        url: str, *, data: bytes | None, timeout: float, retries: int
+    ) -> tuple[Any, dict[str, str]]:
+        requested_urls.append(url)
+        return {
+            "primaryAccession": "P06493",
+            "organism": {"taxonId": 9606},
+            "entryType": "UniProtKB reviewed (Swiss-Prot)",
+        }, {}
+
+    monkeypatch.setattr("protein3d.ingestion.uniprot_resolution._request_json", fake_request)
+    client = UniProtIdMappingClient()
+    metadata = client.get_entry_metadata("P06493")
+    assert metadata["primaryAccession"] == "P06493"
+    assert metadata["organism"]["taxonId"] == 9606
+    assert requested_urls == ["https://rest.uniprot.org/uniprotkb/P06493.json"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [
+        ({"organism": {"taxonId": 9606}}, "lacks a valid primary accession or taxon ID"),
+        (
+            {"primaryAccession": "P06493", "organism": {"taxonId": "9606"}},
+            "lacks a valid primary accession or taxon ID",
+        ),
+    ],
+)
+def test_uniprotkb_metadata_client_rejects_incomplete_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+    payload: dict[str, Any],
+    message: str,
+) -> None:
+    def fake_request(
+        url: str, *, data: bytes | None, timeout: float, retries: int
+    ) -> tuple[Any, dict[str, str]]:
+        return payload, {}
+
+    monkeypatch.setattr("protein3d.ingestion.uniprot_resolution._request_json", fake_request)
+    with pytest.raises(UniProtMappingError, match=message):
+        UniProtIdMappingClient().get_entry_metadata("P06493")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("failure", "message"),
+    [
+        (
+            HTTPError(
+                "https://rest.uniprot.org/uniprotkb/P06493.json",
+                404,
+                "Not Found",
+                HTTPMessage(),
+                None,
+            ),
+            "HTTP 404",
+        ),
+        (URLError("timed out"), "request failed after retries"),
+        ("malformed-json", "request failed after retries"),
+    ],
+)
+def test_uniprotkb_metadata_client_fails_closed_on_http_timeout_or_malformed_json(
+    monkeypatch: pytest.MonkeyPatch,
+    failure: Exception | str,
+    message: str,
+) -> None:
+    class _Response:
+        headers: dict[str, str] = {}
+
+        def __enter__(self) -> _Response:
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def read(self) -> bytes:
+            return b"{malformed-json"
+
+    def fake_urlopen(request: Any, timeout: float) -> Any:
+        if isinstance(failure, Exception):
+            raise failure
+        return _Response()
+
+    monkeypatch.setattr("protein3d.ingestion.uniprot_resolution.urlopen", fake_urlopen)
+    with pytest.raises(UniProtMappingError, match=message):
+        UniProtIdMappingClient(max_retries=0).get_entry_metadata("P06493")
+
+
+@pytest.mark.unit
+def test_uniprotkb_metadata_client_rejects_missing_taxonomy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_request(
+        url: str, *, data: bytes | None, timeout: float, retries: int
+    ) -> tuple[Any, dict[str, str]]:
+        return {"primaryAccession": "P06493", "organism": {}}, {}
+
+    monkeypatch.setattr("protein3d.ingestion.uniprot_resolution._request_json", fake_request)
+    with pytest.raises(UniProtMappingError, match="lacks a valid primary accession or taxon ID"):
+        UniProtIdMappingClient().get_entry_metadata("P06493")
+
+
+@pytest.mark.unit
+def test_duplicate_string_targets_share_one_metadata_lookup() -> None:
+    from protein3d.ingestion.uniprot_resolution import _normalize_mapping_targets
+
+    client = _FakeMappingClient({}, set(), "fresh-release")
+    client.metadata["P06493"] = {
+        "primaryAccession": "P06493",
+        "organism": {"taxonId": 9606},
+    }
+    normalized, lookup_count = _normalize_mapping_targets(
+        {"A0A024QZ33": ["P06493"], "A0A024QZ42": ["P06493"]},
+        client=cast(UniProtIdMappingClient, client),
+        retrieved_at="2026-12-02T10:00:00+00:00",
+    )
+    assert lookup_count == 1
+    assert client.metadata_calls == ["P06493"]
+    assert len(normalized["A0A024QZ33"]) == 1
+    assert len(normalized["A0A024QZ42"]) == 1
+
+
+@pytest.mark.unit
+def test_string_target_is_enriched_and_classified_only_after_taxonomy_lookup(
+    tmp_path: Path,
+) -> None:
+    accession = "A0A024QZ33"
+    session = _FakeSession(accession)
+    session.candidate_query = True
+    client = _FakeMappingClient({accession: ["P06493"]}, set(), "fresh-release")
+    client.metadata["P06493"] = {
+        "primaryAccession": "P06493",
+        "organism": {"taxonId": 9606},
+        "entryType": "UniProtKB reviewed (Swiss-Prot)",
+    }
+
+    summary = run_accession_resolution(
+        cast(Session, session),
+        Settings(uniprot_taxonomy_id=9606),
+        cache_dir=tmp_path,
+        refresh_cache=True,
+        client=cast(UniProtIdMappingClient, client),
+    )
+
+    assert summary.resolved == 1
+    assert summary.metadata_lookups == 1
+    assert client.metadata_calls == ["P06493"]
+    evidence = json.loads(session.added[0].mapping_evidence)
+    assert evidence["candidate_records"][0]["primaryAccession"] == "P06493"
+    assert evidence["candidate_records"][0]["raw_target"] == "P06493"
+    assert evidence["candidate_records"][0]["metadata_source"] == "uniprotkb_rest"
+
+
+@pytest.mark.unit
+def test_object_target_without_taxonomy_uses_uniprotkb_metadata(tmp_path: Path) -> None:
+    accession = "A0A024QZ33"
+    session = _FakeSession(accession)
+    session.candidate_query = True
+    client = _FakeMappingClient(
+        {accession: [{"id": "P06493", "uniProtkbId": "KIN1_HUMAN"}]},
+        set(),
+        "fresh-release",
+    )
+    client.metadata["P06493"] = {
+        "primaryAccession": "P06493",
+        "organism": {"taxonId": 9606},
+        "entryType": "UniProtKB reviewed (Swiss-Prot)",
+    }
+
+    summary = run_accession_resolution(
+        cast(Session, session),
+        Settings(uniprot_taxonomy_id=9606),
+        cache_dir=tmp_path,
+        refresh_cache=True,
+        client=cast(UniProtIdMappingClient, client),
+    )
+
+    assert summary.resolved == 1
+    assert client.metadata_calls == ["P06493"]
+
+
+@pytest.mark.unit
+def test_object_target_with_verified_taxonomy_uses_fast_path(tmp_path: Path) -> None:
+    accession = "A0A024QZ33"
+    session = _FakeSession(accession)
+    session.candidate_query = True
+    client = _FakeMappingClient(
+        {
+            accession: [
+                {
+                    "primaryAccession": "P06493",
+                    "organism": {"taxonId": 9606},
+                    "entryType": "UniProtKB reviewed (Swiss-Prot)",
+                }
+            ]
+        },
+        set(),
+        "fresh-release",
+    )
+
+    summary = run_accession_resolution(
+        cast(Session, session),
+        Settings(uniprot_taxonomy_id=9606),
+        cache_dir=tmp_path,
+        refresh_cache=True,
+        client=cast(UniProtIdMappingClient, client),
+    )
+
+    assert summary.resolved == 1
+    assert summary.metadata_lookups == 0
+    assert client.metadata_calls == []
+
+
+@pytest.mark.unit
+def test_duplicate_targets_collapse_to_one_candidate(tmp_path: Path) -> None:
+    accession = "A0A024QZ33"
+    session = _FakeSession(accession)
+    session.candidate_query = True
+    client = _FakeMappingClient(
+        {accession: ["P06493", "P06493"]},
+        set(),
+        "fresh-release",
+    )
+    client.metadata["P06493"] = {
+        "primaryAccession": "P06493",
+        "organism": {"taxonId": 9606},
+    }
+
+    summary = run_accession_resolution(
+        cast(Session, session),
+        Settings(uniprot_taxonomy_id=9606),
+        cache_dir=tmp_path,
+        refresh_cache=True,
+        client=cast(UniProtIdMappingClient, client),
+    )
+
+    assert summary.resolved == 1
+    assert summary.metadata_lookups == 1
+    assert client.metadata_calls == ["P06493"]
+
+
+@pytest.mark.unit
+def test_multiple_verified_candidates_remain_ambiguous(tmp_path: Path) -> None:
+    accession = "A0A024QZ33"
+    session = _FakeSession(accession)
+    client = _FakeMappingClient(
+        {accession: ["P06493", "Q9Y6K9"]},
+        set(),
+        "fresh-release",
+    )
+    client.metadata["P06493"] = {
+        "primaryAccession": "P06493",
+        "organism": {"taxonId": 9606},
+    }
+    client.metadata["Q9Y6K9"] = {
+        "primaryAccession": "Q9Y6K9",
+        "organism": {"taxonId": 9606},
+    }
+
+    summary = run_accession_resolution(
+        cast(Session, session),
+        Settings(uniprot_taxonomy_id=9606),
+        cache_dir=tmp_path,
+        refresh_cache=True,
+        client=cast(UniProtIdMappingClient, client),
+    )
+
+    assert summary.ambiguous == 1
+    evidence = json.loads(session.added[0].mapping_evidence)
+    assert evidence["reason"] == "multiple_current_candidates"
+    assert evidence["candidates"] == ["P06493", "Q9Y6K9"]
+
+
+@pytest.mark.unit
+def test_non_human_target_is_rejected_by_taxonomy_policy(tmp_path: Path) -> None:
+    accession = "A0A024QZ33"
+    session = _FakeSession(accession)
+    client = _FakeMappingClient({accession: ["P06493"]}, set(), "fresh-release")
+    client.metadata["P06493"] = {
+        "primaryAccession": "P06493",
+        "organism": {"taxonId": 10090},
+        "entryType": "UniProtKB reviewed (Swiss-Prot)",
+    }
+
+    summary = run_accession_resolution(
+        cast(Session, session),
+        Settings(uniprot_taxonomy_id=9606),
+        cache_dir=tmp_path,
+        refresh_cache=True,
+        client=cast(UniProtIdMappingClient, client),
+    )
+
+    assert summary.unresolved == 1
+    assert session.added[0].mapping_evidence
+    evidence = json.loads(session.added[0].mapping_evidence)
+    assert evidence["reason"] == "target_taxonomy_mismatch"
+
+
+@pytest.mark.unit
+def test_string_target_metadata_failure_aborts_before_database_writes(
+    tmp_path: Path,
+) -> None:
+    accession = "A0A024QZ33"
+    session = _FakeSession(accession)
+    client = _FakeMappingClient({accession: ["P06493"]}, set(), "fresh-release")
+    active_cache = _cache_path(tmp_path, [accession])
+    previous_snapshot = _cache_payload([accession])
+    _atomic_write_json(active_cache, previous_snapshot)
+
+    with pytest.raises(UniProtMappingError, match="missing test metadata"):
+        run_accession_resolution(
+            cast(Session, session),
+            Settings(uniprot_taxonomy_id=9606),
+            cache_dir=tmp_path,
+            refresh_cache=True,
+            client=cast(UniProtIdMappingClient, client),
+        )
+
+    assert session.added == []
+    assert json.loads(active_cache.read_text(encoding="utf-8")) == previous_snapshot
+    sidecars = list(tmp_path.glob("*.failed-*.json"))
+    assert len(sidecars) == 1
+    failure = json.loads(sidecars[0].read_text(encoding="utf-8"))
+    assert failure["failure"]["kind"] == "target_metadata_lookup_failed"
+    assert failure["results"] == {accession: ["P06493"]}
+
+
+@pytest.mark.unit
 def test_default_cache_read_uses_only_valid_matching_snapshot(tmp_path: Path) -> None:
     accessions = ["A0A024QZ33", "A0A024QZ42"]
     payload = {
-        "cache_schema_version": 2,
+        "cache_schema_version": 3,
         "accessions": accessions,
         "source_version": "2026_04",
         "retrieved_at": "2026-12-02T10:00:00+00:00",
         "job_id": "job-123",
         "results": {},
+        "normalized_results": {},
+        "metadata_lookups": 0,
         "failed_ids": [],
         "no_result_ids": accessions,
     }
@@ -242,7 +614,7 @@ def test_failed_atomic_replace_keeps_previous_cache_snapshot(
 @pytest.mark.unit
 def test_failed_refresh_writes_sidecar_and_preserves_active_cache(tmp_path: Path) -> None:
     target = tmp_path / "snapshot.json"
-    previous = {"cache_schema_version": 2, "source_version": "previous"}
+    previous = {"cache_schema_version": 3, "source_version": "previous"}
     target.write_text(json.dumps(previous), encoding="utf-8")
     failure = {
         "job_id": "failed-job-123",
@@ -289,7 +661,7 @@ class _FakeSession:
 class _FakeMappingClient:
     def __init__(
         self,
-        grouped: dict[str, list[dict[str, Any]]],
+        grouped: dict[str, list[Any]],
         failed_ids: set[str],
         source_version: str,
     ) -> None:
@@ -298,22 +670,30 @@ class _FakeMappingClient:
         self.source_version = source_version
         self.last_job_id = "fresh-job-123"
         self.calls = 0
+        self.metadata: dict[str, dict[str, Any]] = {}
+        self.metadata_calls: list[str] = []
 
-    def map_accessions(
-        self, accessions: list[str]
-    ) -> tuple[dict[str, list[dict[str, Any]]], set[str], str]:
+    def get_entry_metadata(self, accession: str) -> dict[str, Any]:
+        self.metadata_calls.append(accession)
+        if accession not in self.metadata:
+            raise UniProtMappingError(f"missing test metadata for {accession}")
+        return self.metadata[accession]
+
+    def map_accessions(self, accessions: list[str]) -> tuple[dict[str, list[Any]], set[str], str]:
         self.calls += 1
         return self.grouped, self.failed_ids, self.source_version
 
 
 def _cache_payload(accessions: list[str]) -> dict[str, Any]:
     return {
-        "cache_schema_version": 2,
+        "cache_schema_version": 3,
         "accessions": accessions,
         "source_version": "cached-release",
         "retrieved_at": "2026-12-02T10:00:00+00:00",
         "job_id": "cached-job",
         "results": {},
+        "normalized_results": {},
+        "metadata_lookups": 0,
         "failed_ids": [],
         "no_result_ids": accessions,
     }
@@ -339,6 +719,49 @@ def test_resolution_uses_valid_cache_without_calling_api(tmp_path: Path) -> None
     assert summary.cache_hits == 1
     assert summary.unresolved == 1
     assert session.added[0].mapping_status == "unresolved"
+
+
+@pytest.mark.unit
+def test_cache_hit_reuses_normalized_string_target_without_network_lookup(
+    tmp_path: Path,
+) -> None:
+    accession = "A0A024QZ33"
+    path = _cache_path(tmp_path, [accession])
+    payload = _cache_payload([accession])
+    payload["results"] = {accession: ["P06493"]}
+    payload["normalized_results"] = {
+        accession: [
+            {
+                "primaryAccession": "P06493",
+                "organism": {"taxonId": 9606},
+                "entryType": "UniProtKB reviewed (Swiss-Prot)",
+                "target_accession": "P06493",
+                "raw_target": "P06493",
+                "metadata_source": "uniprotkb_rest",
+                "metadata_retrieved_at": "2026-12-02T10:00:00+00:00",
+                "metadata_outcome": "verified",
+            }
+        ]
+    }
+    payload["metadata_lookups"] = 1
+    payload["no_result_ids"] = []
+    _atomic_write_json(path, payload)
+    session = _FakeSession(accession)
+    session.candidate_query = True
+    client = _FakeMappingClient({}, set(), "unused")
+
+    summary = run_accession_resolution(
+        cast(Session, session),
+        Settings(uniprot_taxonomy_id=9606),
+        cache_dir=tmp_path,
+        client=cast(UniProtIdMappingClient, client),
+    )
+
+    assert summary.cache_source == "cache"
+    assert summary.metadata_lookups == 1
+    assert client.calls == 0
+    assert client.metadata_calls == []
+    assert summary.resolved == 1
 
 
 @pytest.mark.unit

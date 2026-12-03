@@ -326,7 +326,10 @@ def _run_uniprot_resolve(
     chunk_index: int | None = None,
     refresh_cache: bool = False,
 ) -> int:
-    from protein3d.ingestion.uniprot_resolution import run_accession_resolution
+    from protein3d.ingestion.uniprot_resolution import (
+        UniProtMetadataError,
+        run_accession_resolution,
+    )
     from protein3d.metadata.database import build_engine, build_session_factory, session_scope
 
     settings = get_settings()
@@ -350,10 +353,14 @@ def _run_uniprot_resolve(
             f"updated={summary.mapping_rows_updated}, cache_hits={summary.cache_hits}, "
             f"source_version={summary.source_version}, "
             f"result_source={summary.cache_source}, job_id={summary.job_id}, "
+            f"metadata_lookups={summary.metadata_lookups}, "
             f"refresh_cache={refresh_cache}, "
             f"chunk_size={chunk_size}, chunk_index={chunk_index}"
         )
         return 0 if summary.ambiguous == 0 and summary.unresolved == 0 else 2
+    except UniProtMetadataError as exc:
+        print(f"UniProt accession resolution failed: metadata_lookup_failures=1, reason={exc}")
+        return 3
     finally:
         engine.dispose()
 
