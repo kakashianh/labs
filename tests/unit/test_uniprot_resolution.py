@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.error import HTTPError, URLError
 from typing import Any, cast
+from urllib.error import HTTPError, URLError
 
 import pytest
 from sqlalchemy.orm import Session
