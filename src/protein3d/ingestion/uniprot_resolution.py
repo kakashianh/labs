@@ -305,6 +305,7 @@ def _normalize_mapping_targets(
             organism = object_target.get("organism")
             taxon = organism.get("taxonId") if isinstance(organism, dict) else None
             primary = object_target.get("primaryAccession")
+            metadata: dict[str, Any]
             if (
                 isinstance(primary, str)
                 and re.fullmatch(r"[A-Z0-9]{6,10}", primary)
