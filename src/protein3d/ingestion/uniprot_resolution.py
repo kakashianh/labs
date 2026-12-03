@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 from sqlalchemy import select
@@ -62,6 +62,7 @@ class ResolutionSummary:
     source_version: str
     cache_source: str
     job_id: str | None
+    metadata_lookups: int
 
 
 def _request_json(
@@ -132,7 +133,7 @@ class UniProtIdMappingClient:
 
     def map_accessions(
         self, accessions: list[str]
-    ) -> tuple[dict[str, list[dict[str, Any]]], set[str], str]:
+    ) -> tuple[dict[str, list[Any]], set[str], str]:
         unique = sorted(set(accessions))
         if not unique:
             return {}, set(), "unknown"
@@ -196,12 +197,21 @@ class UniProtIdMappingClient:
             link = headers.get("link", "")
             match = re.search(r'<([^>]+)>;\s*rel="next"', link)
             results_url = match.group(1) if match else ""
-        grouped: dict[str, list[dict[str, Any]]] = {}
+        grouped: dict[str, list[Any]] = {}
+        requested = set(unique)
         for item in results:
             source_id = item.get("from")
             target = item.get("to")
-            if isinstance(source_id, str) and isinstance(target, dict):
-                grouped.setdefault(source_id, []).append(target)
+            if not isinstance(source_id, str) or source_id not in requested:
+                raise UniProtMappingError(
+                    "UniProt ID Mapping returned a result for an unrequested source accession"
+                )
+            if isinstance(target, str):
+                if not target.strip():
+                    raise UniProtMappingError("UniProt ID Mapping returned an empty string target")
+            elif not isinstance(target, dict):
+                raise UniProtMappingError("UniProt ID Mapping returned an unsupported target shape")
+            grouped.setdefault(source_id, []).append(target)
         failed = status_payload.get("failedIds", [])
         if not isinstance(failed, list) or any(not isinstance(value, str) for value in failed):
             raise UniProtMappingError("UniProt ID Mapping returned malformed failedIds")
@@ -212,6 +222,111 @@ class UniProtIdMappingClient:
             )
         release = headers.get("x-uniprot-release") or "api-unversioned"
         return grouped, failed_ids, release
+
+    def get_entry_metadata(self, accession: str) -> dict[str, Any]:
+        """Fetch authoritative primary accession and organism metadata for one target."""
+        if not re.fullmatch(r"[A-Z0-9]{6,10}", accession):
+            raise UniProtMappingError(f"Invalid UniProt target accession: {accession!r}")
+        payload, _ = _request_json(
+            f"{self.base_url}/uniprotkb/{quote(accession, safe='')}.json",
+            data=None,
+            timeout=self.timeout,
+            retries=self.retries,
+        )
+        if not isinstance(payload, dict):
+            raise UniProtMappingError(
+                f"UniProtKB metadata response for {accession} is not an object"
+            )
+        primary = payload.get("primaryAccession")
+        organism = payload.get("organism")
+        taxon = organism.get("taxonId") if isinstance(organism, dict) else None
+        if (
+            not isinstance(primary, str)
+            or not re.fullmatch(r"[A-Z0-9]{6,10}", primary)
+            or not isinstance(taxon, int)
+            or isinstance(taxon, bool)
+        ):
+            raise UniProtMappingError(
+                f"UniProtKB metadata for {accession} lacks a valid primary accession or taxon ID"
+            )
+        return {
+            "primaryAccession": primary,
+            "organism": {"taxonId": taxon},
+            "entryType": payload.get("entryType"),
+        }
+
+
+def _normalize_mapping_targets(
+    grouped: dict[str, list[Any]],
+    *,
+    client: UniProtIdMappingClient,
+) -> tuple[dict[str, list[dict[str, Any]]], int]:
+    """Normalize raw string/object targets and verify taxonomy metadata."""
+    normalized: dict[str, list[dict[str, Any]]] = {}
+    metadata_cache: dict[str, dict[str, Any]] = {}
+    lookup_count = 0
+
+    for source_id, raw_targets in grouped.items():
+        normalized_targets: list[dict[str, Any]] = []
+        for raw_target in raw_targets:
+            if isinstance(raw_target, str):
+                target_accession = raw_target.strip()
+                object_target: dict[str, Any] = {}
+            elif isinstance(raw_target, dict):
+                object_target = raw_target
+                target_accession = (
+                    raw_target.get("primaryAccession")
+                    or raw_target.get("uniProtkbId")
+                    or raw_target.get("id")
+                )
+                target_accession = (
+                    target_accession.strip() if isinstance(target_accession, str) else ""
+                )
+            else:
+                raise UniProtMappingError(
+                    f"Unsupported target type for source accession {source_id}"
+                )
+
+            if not re.fullmatch(r"[A-Z0-9]{6,10}", target_accession):
+                raise UniProtMappingError(
+                    f"UniProt ID Mapping returned an invalid target accession for {source_id}"
+                )
+
+            organism = object_target.get("organism")
+            taxon = organism.get("taxonId") if isinstance(organism, dict) else None
+            primary = object_target.get("primaryAccession")
+            if (
+                isinstance(primary, str)
+                and re.fullmatch(r"[A-Z0-9]{6,10}", primary)
+                and isinstance(taxon, int)
+                and not isinstance(taxon, bool)
+            ):
+                metadata = {
+                    "primaryAccession": primary,
+                    "organism": {"taxonId": taxon},
+                    "entryType": object_target.get("entryType"),
+                }
+                metadata_source = "idmapping"
+            else:
+                if target_accession not in metadata_cache:
+                    metadata_cache[target_accession] = client.get_entry_metadata(
+                        target_accession
+                    )
+                    lookup_count += 1
+                metadata = metadata_cache[target_accession]
+                metadata_source = "uniprotkb_rest"
+
+            normalized_targets.append(
+                {
+                    **metadata,
+                    "target_accession": target_accession,
+                    "raw_target": raw_target,
+                    "metadata_source": metadata_source,
+                }
+            )
+        if normalized_targets:
+            normalized[source_id] = normalized_targets
+    return normalized, lookup_count
 
 
 def classify_resolution(
@@ -342,7 +457,7 @@ def _cache_path(cache_dir: Path, accessions: list[str]) -> Path:
 
 def _validate_mapping_payload(payload: Any, accessions: list[str]) -> bool:
     """Validate cache/API snapshot shape and its complete outcome partition."""
-    if not isinstance(payload, dict) or payload.get("cache_schema_version") != 2:
+    if not isinstance(payload, dict) or payload.get("cache_schema_version") != 3:
         return False
     if payload.get("accessions") != accessions:
         return False
@@ -353,18 +468,45 @@ def _validate_mapping_payload(payload: Any, accessions: list[str]) -> bool:
     if not isinstance(payload.get("job_id"), str) or not payload["job_id"]:
         return False
     results = payload.get("results")
+    normalized_results = payload.get("normalized_results")
     failed_ids = payload.get("failed_ids")
     no_result_ids = payload.get("no_result_ids")
+    metadata_lookups = payload.get("metadata_lookups")
     if (
         not isinstance(results, dict)
+        or not isinstance(normalized_results, dict)
         or not isinstance(failed_ids, list)
         or not isinstance(no_result_ids, list)
+        or not isinstance(metadata_lookups, int)
+        or isinstance(metadata_lookups, bool)
+        or metadata_lookups < 0
     ):
         return False
-    if any(key not in accessions or not isinstance(value, list) for key, value in results.items()):
+    if any(
+        key not in accessions
+        or not isinstance(value, list)
+        or any(not isinstance(item, (str, dict)) for item in value)
+        for key, value in results.items()
+    ):
         return False
-    if any(not isinstance(item, dict) for values in results.values() for item in values):
+    if set(normalized_results) != set(results):
         return False
+    for values in normalized_results.values():
+        if not isinstance(values, list):
+            return False
+        for item in values:
+            if (
+                not isinstance(item, dict)
+                or not isinstance(item.get("primaryAccession"), str)
+                or not re.fullmatch(r"[A-Z0-9]{6,10}", item["primaryAccession"])
+                or not isinstance(item.get("organism"), dict)
+                or not isinstance(item["organism"].get("taxonId"), int)
+                or isinstance(item["organism"].get("taxonId"), bool)
+                or not isinstance(item.get("target_accession"), str)
+                or not isinstance(item.get("metadata_source"), str)
+                or not isinstance(item.get("raw_target"), (str, dict))
+            ):
+                return False
     if any(
         not isinstance(item, str) or item not in accessions for item in failed_ids + no_result_ids
     ):
@@ -491,20 +633,26 @@ def run_accession_resolution(
         if not isinstance(grouped, dict) or any(
             key not in accessions
             or not isinstance(value, list)
-            or any(not isinstance(item, dict) for item in value)
+            or any(not isinstance(item, (str, dict)) for item in value)
             for key, value in grouped.items()
         ):
             raise UniProtMappingError("UniProt ID Mapping returned malformed grouped results")
+        normalized_results, metadata_lookups = _normalize_mapping_targets(
+            grouped,
+            client=api,
+        )
         if not isinstance(failed_ids, set) or not failed_ids.issubset(set(accessions)):
             raise UniProtMappingError("UniProt ID Mapping returned invalid failedIds")
         no_result_ids = sorted(set(accessions) - set(grouped) - failed_ids)
         payload = {
-            "cache_schema_version": 2,
+            "cache_schema_version": 3,
             "accessions": accessions,
             "source_version": source_version,
             "retrieved_at": retrieved_at,
             "job_id": getattr(api, "last_job_id", None),
             "results": grouped,
+            "normalized_results": normalized_results,
+            "metadata_lookups": metadata_lookups,
             "failed_ids": sorted(failed_ids),
             "no_result_ids": no_result_ids,
         }
@@ -524,17 +672,14 @@ def run_accession_resolution(
     source_version = str(payload["source_version"])
     retrieved_at = str(payload["retrieved_at"])
     grouped = payload["results"]
+    normalized_results = payload["normalized_results"]
+    metadata_lookups = payload["metadata_lookups"]
     cache_source = "cache" if cache_hits else "live"
     job_id = payload["job_id"]
     prepared: list[tuple[str, Protein, AccessionResolution, str | None, list[dict[str, Any]]]] = []
     canonical_owners: dict[str, set[str]] = {}
     for original in accessions:
-        raw_targets = grouped.get(original, [])
-        targets = (
-            [item for item in raw_targets if isinstance(item, dict)]
-            if isinstance(raw_targets, list)
-            else []
-        )
+        targets = normalized_results.get(original, [])
         resolution = classify_resolution(
             original,
             targets,
@@ -724,4 +869,5 @@ def run_accession_resolution(
         source_version=source_version,
         cache_source=cache_source,
         job_id=job_id,
+        metadata_lookups=metadata_lookups,
     )
