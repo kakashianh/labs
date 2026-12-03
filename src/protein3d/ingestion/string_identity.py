@@ -8,7 +8,7 @@ verified UniProtKB cross-reference evidence.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 HUMAN_TAXON_ID = 9606
