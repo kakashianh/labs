@@ -385,6 +385,9 @@ def test_string_target_metadata_failure_aborts_before_database_writes(
     accession = "A0A024QZ33"
     session = _FakeSession(accession)
     client = _FakeMappingClient({accession: ["P06493"]}, set(), "fresh-release")
+    active_cache = _cache_path(tmp_path, [accession])
+    previous_snapshot = _cache_payload([accession])
+    _atomic_write_json(active_cache, previous_snapshot)
 
     with pytest.raises(UniProtMappingError, match="missing test metadata"):
         run_accession_resolution(
@@ -396,6 +399,7 @@ def test_string_target_metadata_failure_aborts_before_database_writes(
         )
 
     assert session.added == []
+    assert json.loads(active_cache.read_text(encoding="utf-8")) == previous_snapshot
     sidecars = list(tmp_path.glob("*.failed-*.json"))
     assert len(sidecars) == 1
     failure = json.loads(sidecars[0].read_text(encoding="utf-8"))
