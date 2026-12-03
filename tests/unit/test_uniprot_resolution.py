@@ -291,7 +291,7 @@ def test_uniprotkb_metadata_client_rejects_incomplete_metadata(
 @pytest.mark.parametrize(
     ("failure", "message"),
     [
-        (HTTPError("https://rest.uniprot.org/uniprotkb/P06493.json", 404, "Not Found", {}, None),
+        (HTTPError("https://rest.uniprot.org/uniprotkb/P06493.json", 404, "Not Found", None, None),
          "HTTP 404"),
         (URLError("timed out"), "request failed after retries"),
         ("malformed-json", "request failed after retries"),
