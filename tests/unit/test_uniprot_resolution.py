@@ -552,6 +552,47 @@ def test_resolution_uses_valid_cache_without_calling_api(tmp_path: Path) -> None
 
 
 @pytest.mark.unit
+def test_cache_hit_reuses_normalized_string_target_without_network_lookup(
+    tmp_path: Path,
+) -> None:
+    accession = "A0A024QZ33"
+    path = _cache_path(tmp_path, [accession])
+    payload = _cache_payload([accession])
+    payload["results"] = {accession: ["P06493"]}
+    payload["normalized_results"] = {
+        accession: [
+            {
+                "primaryAccession": "P06493",
+                "organism": {"taxonId": 9606},
+                "entryType": "UniProtKB reviewed (Swiss-Prot)",
+                "target_accession": "P06493",
+                "raw_target": "P06493",
+                "metadata_source": "uniprotkb_rest",
+            }
+        ]
+    }
+    payload["metadata_lookups"] = 1
+    payload["no_result_ids"] = []
+    _atomic_write_json(path, payload)
+    session = _FakeSession(accession)
+    session.candidate_query = True
+    client = _FakeMappingClient({}, set(), "unused")
+
+    summary = run_accession_resolution(
+        cast(Session, session),
+        Settings(uniprot_taxonomy_id=9606),
+        cache_dir=tmp_path,
+        client=cast(UniProtIdMappingClient, client),
+    )
+
+    assert summary.cache_source == "cache"
+    assert summary.metadata_lookups == 1
+    assert client.calls == 0
+    assert client.metadata_calls == []
+    assert summary.resolved == 1
+
+
+@pytest.mark.unit
 def test_refresh_bypasses_cache_and_replaces_snapshot_after_success(tmp_path: Path) -> None:
     accession = "A0A024QZ33"
     path = _cache_path(tmp_path, [accession])
