@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from urllib.error import HTTPError, URLError
 from types import SimpleNamespace
+from urllib.error import HTTPError, URLError
 from typing import Any, cast
 
 import pytest
