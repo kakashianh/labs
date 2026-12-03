@@ -145,6 +145,8 @@ def test_valid_cache_payload_requires_exact_outcome_partition() -> None:
                     "target_accession": "P06493",
                     "raw_target": {"primaryAccession": "P06493"},
                     "metadata_source": "idmapping",
+                    "metadata_retrieved_at": "2026-12-02T10:00:00+00:00",
+                    "metadata_outcome": "verified",
                 }
             ]
         },
@@ -284,6 +286,7 @@ def test_duplicate_string_targets_share_one_metadata_lookup() -> None:
     normalized, lookup_count = _normalize_mapping_targets(
         {"A0A024QZ33": ["P06493"], "A0A024QZ42": ["P06493"]},
         client=cast(UniProtIdMappingClient, client),
+        retrieved_at="2026-12-02T10:00:00+00:00",
     )
     assert lookup_count == 1
     assert client.metadata_calls == ["P06493"]
@@ -568,6 +571,8 @@ def test_cache_hit_reuses_normalized_string_target_without_network_lookup(
                 "target_accession": "P06493",
                 "raw_target": "P06493",
                 "metadata_source": "uniprotkb_rest",
+                "metadata_retrieved_at": "2026-12-02T10:00:00+00:00",
+                "metadata_outcome": "verified",
             }
         ]
     }
