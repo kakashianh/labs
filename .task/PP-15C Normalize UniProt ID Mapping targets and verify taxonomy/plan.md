@@ -30,61 +30,61 @@ Non-goals:
 
 ### Step 1 — Inspect and model target variants
 
-- [ ] Confirm the exact UniProt ID Mapping response schemas currently observed/supported by the client.
-- [ ] Introduce a typed internal target representation that can be built from either:
+- [x] Confirm the exact UniProt ID Mapping response schemas currently observed/supported by the client.
+- [x] Introduce a typed internal target representation that can be built from either:
   - a string target, interpreted as a UniProt accession;
   - an object target containing accession and optional organism metadata.
-- [ ] Validate target strings (non-empty, trimmed, valid accession syntax) before lookup; malformed values must not become empty candidates.
-- [ ] Preserve the raw response shape and original target value in evidence for auditability.
-- [ ] Keep the source `from` accession associated with every normalized target; do not cross-assign metadata between source rows.
+- [x] Validate target strings (non-empty, trimmed, valid accession syntax) before lookup; malformed values must not become empty candidates.
+- [x] Preserve the raw response shape and original target value in evidence for auditability.
+- [x] Keep the source `from` accession associated with every normalized target; do not cross-assign metadata between source rows.
 
 ### Step 2 — Resolve taxonomy for string targets
 
-- [ ] For string targets, query UniProtKB REST using the returned target accession (not the original source accession unless they are equal).
-- [ ] Extract `primaryAccession` and `organism.taxonId` from the authoritative UniProtKB response.
-- [ ] Normalize the target to the canonical primary accession while preserving the exact returned target accession as evidence.
-- [ ] For object targets, preserve the current fast path when required fields are present; if taxonomy is missing, use the same UniProtKB REST metadata lookup rather than silently accepting it.
-- [ ] Verify taxonomy against the configured expected taxon ID (`9606` for the current human cohort); only matching records can become accepted candidates.
-- [ ] Treat a successfully retrieved record with a different taxon ID as a policy rejection, not as an API outage.
-- [ ] Treat timeout, HTTP/API failure, 404 for a target returned by ID Mapping, malformed JSON, missing primary accession, or missing taxonomy as incomplete metadata resolution. Fail the selected chunk before any database writes; do not persist these cases as `unresolved`.
-- [ ] Bound request concurrency/rate and use retry/backoff consistent with existing UniProt client settings. Avoid an unbounded request per target.
-- [ ] Deduplicate metadata lookups by target accession within a chunk and retain deterministic output ordering.
+- [x] For string targets, query UniProtKB REST using the returned target accession (not the original source accession unless they are equal).
+- [x] Extract `primaryAccession` and `organism.taxonId` from the authoritative UniProtKB response.
+- [x] Normalize the target to the canonical primary accession while preserving the exact returned target accession as evidence.
+- [x] For object targets, preserve the current fast path when required fields are present; if taxonomy is missing, use the same UniProtKB REST metadata lookup rather than silently accepting it.
+- [x] Verify taxonomy against the configured expected taxon ID (`9606` for the current human cohort); only matching records can become accepted candidates.
+- [x] Treat a successfully retrieved record with a different taxon ID as a policy rejection, not as an API outage.
+- [x] Treat timeout, HTTP/API failure, 404 for a target returned by ID Mapping, malformed JSON, missing primary accession, or missing taxonomy as incomplete metadata resolution. Fail the selected chunk before any database writes; do not persist these cases as `unresolved`.
+- [x] Bound request concurrency/rate and use retry/backoff consistent with existing UniProt client settings. Avoid an unbounded request per target.
+- [x] Deduplicate metadata lookups by target accession within a chunk and retain deterministic output ordering.
 
 ### Step 3 — Cache and provenance
 
-- [ ] Extend the PP-15B cache schema/version to store raw ID Mapping targets and normalized target metadata separately.
-- [ ] Store, per source accession and target: raw target value/type, target accession, primary accession, organism taxon ID, lookup timestamp, lookup source, and lookup outcome.
-- [ ] Store the ID Mapping job ID, source release, retrieval timestamp, requested chunk accessions, and service failure evidence alongside the normalized results.
-- [ ] Validate cache schema and exact requested accession membership before reuse; a cache without complete taxonomy evidence for a string target is not authoritative.
-- [ ] On `--refresh-cache`, refresh both the ID Mapping result and any required target metadata; do not reuse stale/missing metadata as if freshly verified.
-- [ ] Preserve PP-15B atomic-write behavior. A failed ID Mapping or metadata lookup must leave the prior active cache snapshot intact and write diagnostic evidence separately.
-- [ ] Keep default cache-hit behavior unchanged when the snapshot is complete and valid.
-- [ ] Report cache/live provenance, ID Mapping job ID, and metadata lookup counts/failures in the CLI summary without exposing secrets.
+- [x] Extend the PP-15B cache schema/version to store raw ID Mapping targets and normalized target metadata separately.
+- [x] Store, per source accession and target: raw target value/type, target accession, primary accession, organism taxon ID, lookup timestamp, lookup source, and lookup outcome.
+- [x] Store the ID Mapping job ID, source release, retrieval timestamp, requested chunk accessions, and service failure evidence alongside the normalized results.
+- [x] Validate cache schema and exact requested accession membership before reuse; a cache without complete taxonomy evidence for a string target is not authoritative.
+- [x] On `--refresh-cache`, refresh both the ID Mapping result and any required target metadata; do not reuse stale/missing metadata as if freshly verified.
+- [x] Preserve PP-15B atomic-write behavior. A failed ID Mapping or metadata lookup must leave the prior active cache snapshot intact and write diagnostic evidence separately.
+- [x] Keep default cache-hit behavior unchanged when the snapshot is complete and valid.
+- [x] Report cache/live provenance, ID Mapping job ID, and metadata lookup counts/failures in the CLI summary without exposing secrets.
 
 ### Step 4 — Classification and reconciliation
 
-- [ ] Feed only normalized target records with verified primary accession and taxonomy into the existing classification policy.
-- [ ] Preserve existing behavior for zero candidates, multiple valid candidates, taxonomy mismatch, duplicate targets, and cross-source/cross-chunk candidate ownership.
-- [ ] Do not convert metadata lookup failures into zero candidates or `unmapped_or_deleted_without_verified_replacement`.
-- [ ] Preserve original accession, source namespace, source version, and existing protein UUID associations.
-- [ ] Ensure the run is idempotent: replaying an identical validated snapshot must not create duplicate mappings or mutate unrelated records.
+- [x] Feed only normalized target records with verified primary accession and taxonomy into the existing classification policy.
+- [x] Preserve existing behavior for zero candidates, multiple valid candidates, taxonomy mismatch, duplicate targets, and cross-source/cross-chunk candidate ownership.
+- [x] Do not convert metadata lookup failures into zero candidates or `unmapped_or_deleted_without_verified_replacement`.
+- [x] Preserve original accession, source namespace, source version, and existing protein UUID associations.
+- [x] Ensure the run is idempotent: replaying an identical validated snapshot must not create duplicate mappings or mutate unrelated records.
 
 ### Step 5 — Regression tests
 
-- [ ] String target resolves through UniProtKB REST and becomes a candidate only after taxonomy verification.
-- [ ] Object target with valid taxonomy follows the existing fast path and retains current behavior.
-- [ ] Object target missing taxonomy uses metadata lookup and is not accepted without verification.
-- [ ] Canonical primary accession is used for matching while raw target accession remains in evidence.
-- [ ] Expected taxonomy `9606` is accepted; a different taxonomy is rejected by policy.
-- [ ] Missing taxonomy, malformed JSON, missing primary accession, timeout, HTTP error, and 404 after an ID Mapping target all fail safely before DB writes.
-- [ ] Multiple string targets are looked up deterministically with duplicate lookup suppression.
-- [ ] Duplicate targets and multiple candidate outcomes retain existing ambiguity/cardinality behavior.
-- [ ] Cross-chunk candidate collision reconciliation remains unchanged.
-- [ ] Cache hit reuses complete normalized evidence without network calls.
-- [ ] Refresh bypasses the old snapshot and refreshes target metadata; a failed refresh preserves the previous active snapshot.
-- [ ] Malformed/incomplete normalized cache evidence is rejected, never treated as an empty mapping.
-- [ ] CLI summary exposes mapping source, job ID, metadata lookup counts, and failure state.
-- [ ] Original accession and UUID preservation plus idempotent reruns remain covered.
+- [x] String target resolves through UniProtKB REST and becomes a candidate only after taxonomy verification.
+- [x] Object target with valid taxonomy follows the existing fast path and retains current behavior.
+- [x] Object target missing taxonomy uses metadata lookup and is not accepted without verification.
+- [x] Canonical primary accession is used for matching while raw target accession remains in evidence.
+- [x] Expected taxonomy `9606` is accepted; a different taxonomy is rejected by policy.
+- [x] Missing taxonomy, malformed JSON, missing primary accession, timeout, HTTP error, and 404 after an ID Mapping target all fail safely before DB writes.
+- [x] Multiple string targets are looked up deterministically with duplicate lookup suppression.
+- [x] Duplicate targets and multiple candidate outcomes retain existing ambiguity/cardinality behavior.
+- [x] Cross-chunk candidate collision reconciliation remains unchanged.
+- [x] Cache hit reuses complete normalized evidence without network calls.
+- [x] Refresh bypasses the old snapshot and refreshes target metadata; a failed refresh preserves the previous active snapshot.
+- [x] Malformed/incomplete normalized cache evidence is rejected, never treated as an empty mapping.
+- [x] CLI summary exposes mapping source, job ID, metadata lookup counts, and failure state.
+- [x] Original accession and UUID preservation plus idempotent reruns remain covered.
 
 ### Step 6 — Live validation
 
@@ -134,6 +134,8 @@ Do not run GO ingestion or STRING crawl while the cohort mapping outcomes remain
 - **Data integrity:** do not mutate original source accession values, source namespace, or protein UUID associations.
 
 ## 6. Completion notes
+
+Implementation is prepared on branch `feat/pp15c-uniprot-target-normalization`: both ID Mapping target shapes are normalized, string/missing-taxonomy targets are enriched through UniProtKB REST, and normalized evidence is stored in cache schema v3. Metadata lookup failures and service `failedIds` are recorded in sidecars while preserving the previous active cache and aborting before database writes. Regression tests cover target variants, taxonomy policy, canonical accession evidence, metadata failures, duplicate/candidate cardinality, cache reuse/refresh, and UUID preservation. CI and live cohort validation are pending.
 
 Record implementation PR/commit and CI run; exact commands and exit codes; ID Mapping job IDs; raw target variants; UniProtKB metadata lookup outcomes; release and cache snapshot metadata; per-accession final classification; database before/after counts; cross-chunk collision results; and UUID-integrity query results.
 
