@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "reviewed_at": "2026-12-03",
+  "source_report": "PP-14B independent identity evidence report",
+  "string_release": "12.5",
+  "taxon_id": 9606,
+  "independent_source": "UniProtKB REST record uniProtKBCrossReferences where database=Ensembl and property ProteinId",
+  "corroboration_only": [
+    "Ensembl REST xrefs",
+    "STRING get_string_ids"
+  ],
+  "approved": [
+    {
+      "uniprot_accession": "A0A024R161",
+      "ensembl_protein_id": "ENSP00000363412",
+      "taxon_id": 9606,
+      "decision": "GO"
+    },
+    {
+      "uniprot_accession": "A0A024R1R8",
+      "ensembl_protein_id": "ENSP00000491117.1",
+      "taxon_id": 9606,
+      "decision": "GO"
+    },
+    {
+      "uniprot_accession": "A0A024R0Y4",
+      "ensembl_protein_id": "ENSP00000481091.1",
+      "taxon_id": 9606,
+      "decision": "GO_WITH_ONE_TO_MANY_CAVEAT",
+      "note": "UniProtKB exposes four Ensembl protein cross-references; this exact candidate is supported, but cardinality must be revalidated at ingestion."
+    }
+  ],
+  "rejected": [
+    "A0A024QZ33",
+    "A0A024QZ42",
+    "A0A024QZP7",
+    "A0A024QZW4",
+    "A0A024QZX5",
+    "A0A024R0K5",
+    "A0A024R214"
+  ],
+  "activation_status": "reviewed_snapshot_only_live_revalidation_required"
+}
