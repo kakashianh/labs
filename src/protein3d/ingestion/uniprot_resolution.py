@@ -503,10 +503,21 @@ def _validate_mapping_payload(payload: Any, accessions: list[str]) -> bool:
                 or not isinstance(item["organism"].get("taxonId"), int)
                 or isinstance(item["organism"].get("taxonId"), bool)
                 or not isinstance(item.get("target_accession"), str)
-                or not isinstance(item.get("metadata_source"), str)
+                or item.get("metadata_source") not in {"idmapping", "uniprotkb_rest"}
+                or not isinstance(item.get("target_accession"), str)
+                or not re.fullmatch(r"[A-Z0-9]{6,10}", item["target_accession"])
                 or not isinstance(item.get("raw_target"), (str, dict))
             ):
                 return False
+    for source_id, raw_targets in results.items():
+        normalized_targets = normalized_results[source_id]
+        if len(raw_targets) != len(normalized_targets):
+            return False
+        if any(
+            normalized.get("raw_target") != raw
+            for raw, normalized in zip(raw_targets, normalized_targets, strict=True)
+        ):
+            return False
     if any(
         not isinstance(item, str) or item not in accessions for item in failed_ids + no_result_ids
     ):
@@ -555,7 +566,7 @@ def _ensure_no_failed_ids(payload: dict[str, Any]) -> None:
 
 def _store_mapping_snapshot(path: Path, payload: dict[str, Any]) -> Path:
     """Store complete success as the active cache, failures as sidecar evidence."""
-    if payload["failed_ids"]:
+    if payload["failed_ids"] or payload.get("failure"):
         failure_key = hashlib.sha256(str(payload["job_id"]).encode()).hexdigest()[:12]
         path = path.with_name(f"{path.stem}.failed-{failure_key}.json")
     _atomic_write_json(path, payload)
@@ -637,13 +648,52 @@ def run_accession_resolution(
             for key, value in grouped.items()
         ):
             raise UniProtMappingError("UniProt ID Mapping returned malformed grouped results")
-        normalized_results, metadata_lookups = _normalize_mapping_targets(
-            grouped,
-            client=api,
-        )
         if not isinstance(failed_ids, set) or not failed_ids.issubset(set(accessions)):
             raise UniProtMappingError("UniProt ID Mapping returned invalid failedIds")
         no_result_ids = sorted(set(accessions) - set(grouped) - failed_ids)
+        if failed_ids:
+            failure_payload = {
+                "cache_schema_version": 3,
+                "accessions": accessions,
+                "source_version": source_version,
+                "retrieved_at": retrieved_at,
+                "job_id": getattr(api, "last_job_id", None),
+                "results": grouped,
+                "normalized_results": {},
+                "metadata_lookups": 0,
+                "failed_ids": sorted(failed_ids),
+                "no_result_ids": no_result_ids,
+            }
+            _store_mapping_snapshot(path, failure_payload)
+            failed_list = ", ".join(sorted(failed_ids))
+            raise UniProtMappingError(
+                "UniProt ID Mapping service reported failedIds for this chunk; "
+                f"no database rows were written: {failed_list}. Retry with --refresh-cache."
+            )
+        try:
+            normalized_results, metadata_lookups = _normalize_mapping_targets(
+                grouped,
+                client=api,
+            )
+        except UniProtMappingError as exc:
+            failure_payload = {
+                "cache_schema_version": 3,
+                "accessions": accessions,
+                "source_version": source_version,
+                "retrieved_at": retrieved_at,
+                "job_id": getattr(api, "last_job_id", None),
+                "results": grouped,
+                "normalized_results": {},
+                "metadata_lookups": 0,
+                "failed_ids": [],
+                "no_result_ids": no_result_ids,
+                "failure": {
+                    "kind": "target_metadata_lookup_failed",
+                    "message": str(exc),
+                },
+            }
+            _store_mapping_snapshot(path, failure_payload)
+            raise
         payload = {
             "cache_schema_version": 3,
             "accessions": accessions,
