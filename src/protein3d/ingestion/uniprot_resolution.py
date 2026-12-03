@@ -291,9 +291,7 @@ def _normalize_mapping_targets(
                     or raw_target.get("id")
                     or raw_target.get("uniProtkbId")
                 )
-                target_accession = (
-                    raw_accession.strip() if isinstance(raw_accession, str) else ""
-                )
+                target_accession = raw_accession.strip() if isinstance(raw_accession, str) else ""
             else:
                 raise UniProtMappingError(
                     f"Unsupported target type for source accession {source_id}"
