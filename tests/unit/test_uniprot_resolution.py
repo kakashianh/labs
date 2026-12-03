@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from http.client import HTTPMessage
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -293,7 +294,11 @@ def test_uniprotkb_metadata_client_rejects_incomplete_metadata(
     [
         (
             HTTPError(
-                "https://rest.uniprot.org/uniprotkb/P06493.json", 404, "Not Found", None, None
+                "https://rest.uniprot.org/uniprotkb/P06493.json",
+                404,
+                "Not Found",
+                HTTPMessage(),
+                None,
             ),
             "HTTP 404",
         ),
