@@ -226,9 +226,9 @@ def test_mapping_client_accepts_string_targets(monkeypatch: pytest.MonkeyPatch) 
             return {"jobId": "job-string-target"}, {}
         if "/idmapping/status/" in url:
             return {"jobStatus": "FINISHED"}, {}
-        return {
-            "results": [{"from": "A0A024QZ33", "to": "P06493"}]
-        }, {"x-uniprot-release": "2026_04"}
+        return {"results": [{"from": "A0A024QZ33", "to": "P06493"}]}, {
+            "x-uniprot-release": "2026_04"
+        }
 
     monkeypatch.setattr("protein3d.ingestion.uniprot_resolution._request_json", fake_request)
     client = UniProtIdMappingClient(poll_interval_seconds=0, max_polls=1)
@@ -291,8 +291,12 @@ def test_uniprotkb_metadata_client_rejects_incomplete_metadata(
 @pytest.mark.parametrize(
     ("failure", "message"),
     [
-        (HTTPError("https://rest.uniprot.org/uniprotkb/P06493.json", 404, "Not Found", None, None),
-         "HTTP 404"),
+        (
+            HTTPError(
+                "https://rest.uniprot.org/uniprotkb/P06493.json", 404, "Not Found", None, None
+            ),
+            "HTTP 404",
+        ),
         (URLError("timed out"), "request failed after retries"),
         ("malformed-json", "request failed after retries"),
     ],
@@ -670,9 +674,7 @@ class _FakeMappingClient:
             raise UniProtMappingError(f"missing test metadata for {accession}")
         return self.metadata[accession]
 
-    def map_accessions(
-        self, accessions: list[str]
-    ) -> tuple[dict[str, list[Any]], set[str], str]:
+    def map_accessions(self, accessions: list[str]) -> tuple[dict[str, list[Any]], set[str], str]:
         self.calls += 1
         return self.grouped, self.failed_ids, self.source_version
 
