@@ -276,8 +276,8 @@ def _normalize_mapping_targets(
                 object_target = raw_target
                 target_accession = (
                     raw_target.get("primaryAccession")
-                    or raw_target.get("uniProtkbId")
                     or raw_target.get("id")
+                    or raw_target.get("uniProtkbId")
                 )
                 target_accession = (
                     target_accession.strip() if isinstance(target_accession, str) else ""
