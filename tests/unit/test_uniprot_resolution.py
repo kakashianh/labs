@@ -235,6 +235,63 @@ def test_mapping_client_accepts_string_targets(monkeypatch: pytest.MonkeyPatch) 
 
 
 @pytest.mark.unit
+def test_uniprotkb_metadata_client_extracts_primary_accession_and_taxonomy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requested_urls: list[str] = []
+
+    def fake_request(
+        url: str, *, data: bytes | None, timeout: float, retries: int
+    ) -> tuple[Any, dict[str, str]]:
+        requested_urls.append(url)
+        return {
+            "primaryAccession": "P06493",
+            "organism": {"taxonId": 9606},
+            "entryType": "UniProtKB reviewed (Swiss-Prot)",
+        }, {}
+
+    monkeypatch.setattr("protein3d.ingestion.uniprot_resolution._request_json", fake_request)
+    client = UniProtIdMappingClient()
+    metadata = client.get_entry_metadata("P06493")
+    assert metadata["primaryAccession"] == "P06493"
+    assert metadata["organism"]["taxonId"] == 9606
+    assert requested_urls == ["https://rest.uniprot.org/uniprotkb/P06493.json"]
+
+
+@pytest.mark.unit
+def test_uniprotkb_metadata_client_rejects_missing_taxonomy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_request(
+        url: str, *, data: bytes | None, timeout: float, retries: int
+    ) -> tuple[Any, dict[str, str]]:
+        return {"primaryAccession": "P06493", "organism": {}}, {}
+
+    monkeypatch.setattr("protein3d.ingestion.uniprot_resolution._request_json", fake_request)
+    with pytest.raises(UniProtMappingError, match="lacks a valid primary accession or taxon ID"):
+        UniProtIdMappingClient().get_entry_metadata("P06493")
+
+
+@pytest.mark.unit
+def test_duplicate_string_targets_share_one_metadata_lookup() -> None:
+    from protein3d.ingestion.uniprot_resolution import _normalize_mapping_targets
+
+    client = _FakeMappingClient({}, set(), "fresh-release")
+    client.metadata["P06493"] = {
+        "primaryAccession": "P06493",
+        "organism": {"taxonId": 9606},
+    }
+    normalized, lookup_count = _normalize_mapping_targets(
+        {"A0A024QZ33": ["P06493"], "A0A024QZ42": ["P06493"]},
+        client=cast(UniProtIdMappingClient, client),
+    )
+    assert lookup_count == 1
+    assert client.metadata_calls == ["P06493"]
+    assert len(normalized["A0A024QZ33"]) == 1
+    assert len(normalized["A0A024QZ42"]) == 1
+
+
+@pytest.mark.unit
 def test_string_target_is_enriched_and_classified_only_after_taxonomy_lookup(
     tmp_path: Path,
 ) -> None:
