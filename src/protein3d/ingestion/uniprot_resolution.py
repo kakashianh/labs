@@ -671,7 +671,6 @@ def run_accession_resolution(
         )
     source_version = str(payload["source_version"])
     retrieved_at = str(payload["retrieved_at"])
-    grouped = payload["results"]
     normalized_results = payload["normalized_results"]
     metadata_lookups = payload["metadata_lookups"]
     cache_source = "cache" if cache_hits else "live"
