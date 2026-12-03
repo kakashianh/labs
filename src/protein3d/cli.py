@@ -350,6 +350,7 @@ def _run_uniprot_resolve(
             f"updated={summary.mapping_rows_updated}, cache_hits={summary.cache_hits}, "
             f"source_version={summary.source_version}, "
             f"result_source={summary.cache_source}, job_id={summary.job_id}, "
+            f"metadata_lookups={summary.metadata_lookups}, "
             f"refresh_cache={refresh_cache}, "
             f"chunk_size={chunk_size}, chunk_index={chunk_index}"
         )
