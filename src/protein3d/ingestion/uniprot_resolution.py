@@ -100,7 +100,7 @@ def _request_json(
                 return payload, headers
         except HTTPError as exc:
             if exc.code not in (429, 500, 502, 503, 504) or attempt >= retries:
-                raise UniProtMappingError(f"UniProt ID Mapping HTTP {exc.code}") from exc
+                raise UniProtMappingError(f"UniProt REST API HTTP {exc.code}") from exc
             retry_after = exc.headers.get("Retry-After")
             delay = (
                 min(float(retry_after), 60.0)
@@ -112,11 +112,11 @@ def _request_json(
         except (URLError, TimeoutError, json.JSONDecodeError) as exc:
             if attempt >= retries:
                 raise UniProtMappingError(
-                    "UniProt ID Mapping request failed after retries"
+                    "UniProt REST request failed after retries"
                 ) from exc
             time.sleep(min(2**attempt, 30))
             last_error = exc
-    raise UniProtMappingError("UniProt ID Mapping request exhausted retries") from last_error
+    raise UniProtMappingError("UniProt REST request exhausted retries") from last_error
 
 
 class UniProtIdMappingClient:
