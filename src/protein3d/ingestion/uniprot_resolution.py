@@ -34,7 +34,11 @@ TO_DATABASE = "UniProtKB"
 
 
 class UniProtMappingError(RuntimeError):
-    """ID Mapping API or response-contract failure."""
+    """UniProt ID Mapping API or response-contract failure."""
+
+
+class UniProtMetadataError(UniProtMappingError):
+    """UniProtKB target metadata could not be retrieved or validated."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -322,8 +326,14 @@ def _normalize_mapping_targets(
                 metadata_source: Literal["idmapping", "uniprotkb_rest"] = "idmapping"
             else:
                 if target_accession not in metadata_cache:
+                    try:
+                        metadata = client.get_entry_metadata(target_accession)
+                    except UniProtMappingError as exc:
+                        raise UniProtMetadataError(
+                            f"UniProtKB metadata lookup failed for {target_accession}: {exc}"
+                        ) from exc
                     metadata_cache[target_accession] = (
-                        client.get_entry_metadata(target_accession),
+                        metadata,
                         datetime.now(UTC).isoformat(),
                     )
                     lookup_count += 1
