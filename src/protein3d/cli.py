@@ -359,10 +359,7 @@ def _run_uniprot_resolve(
         )
         return 0 if summary.ambiguous == 0 and summary.unresolved == 0 else 2
     except UniProtMetadataError as exc:
-        print(
-            "UniProt accession resolution failed: "
-            f"metadata_lookup_failures=1, reason={exc}"
-        )
+        print(f"UniProt accession resolution failed: metadata_lookup_failures=1, reason={exc}")
         return 3
     finally:
         engine.dispose()
