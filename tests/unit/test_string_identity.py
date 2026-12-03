@@ -24,7 +24,10 @@ def test_normalize_ensembl_protein_id_only_removes_version(raw: str, expected: s
     assert normalize_ensembl_protein_id(raw) == expected
 
 
-@pytest.mark.parametrize("raw", ["ENSG00000363412", "ENSPABC", "9606.ENSP00000363412", "ENSP1.2.3"])
+@pytest.mark.parametrize(
+    "raw",
+    ["ENSG00000363412", "ENSPABC", "9606.ENSP00000363412", "ENSP1.2.3"],
+)
 def test_normalize_ensembl_protein_id_rejects_other_forms(raw: str) -> None:
     with pytest.raises(ValueError):
         normalize_ensembl_protein_id(raw)
@@ -55,9 +58,7 @@ def test_exact_reviewed_uniprotkb_evidence_accepts_candidate(
             source="UniProtKB",
         )
     ]
-    assert verify_ensembl_alias_candidate(
-        candidate, evidence, expected_accession=accession
-    )
+    assert verify_ensembl_alias_candidate(candidate, evidence, expected_accession=accession)
 
 
 def test_candidate_without_independent_evidence_is_rejected() -> None:
@@ -67,18 +68,20 @@ def test_candidate_without_independent_evidence_is_rejected() -> None:
         source="Ensembl_UniProt",
         taxon_id=9606,
     )
-    assert not verify_ensembl_alias_candidate(
-        candidate, [], expected_accession="A0A024R161"
-    )
+    assert not verify_ensembl_alias_candidate(candidate, [], expected_accession="A0A024R161")
 
 
 @pytest.mark.parametrize(
     "candidate",
     [
         EnsemblAliasCandidate("9606.ENSP00000363412", "A0A024R161", "Ensembl_HGNC", 9606),
-        EnsemblAliasCandidate("9606.ENSP00000363412", "A0A024R161", "Ensembl_UniProt_extra", 9606),
+        EnsemblAliasCandidate(
+            "9606.ENSP00000363412", "A0A024R161", "Ensembl_UniProt_extra", 9606
+        ),
         EnsemblAliasCandidate("10090.ENSP00000363412", "A0A024R161", "Ensembl_UniProt", 9606),
-        EnsemblAliasCandidate("9606.ENSP00000363412", "A0A024R161_suffix", "Ensembl_UniProt", 9606),
+        EnsemblAliasCandidate(
+            "9606.ENSP00000363412", "A0A024R161_suffix", "Ensembl_UniProt", 9606
+        ),
         EnsemblAliasCandidate("9606.ENSP00000363412", "A0A024R161", "Ensembl_UniProt", 10090),
     ],
 )
@@ -88,9 +91,7 @@ def test_candidate_rejects_namespace_taxonomy_or_accession_mismatch(
     evidence = [
         UniProtEnsemblEvidence("A0A024R161", "ENSP00000363412", 9606, "UniProtKB")
     ]
-    assert not verify_ensembl_alias_candidate(
-        candidate, evidence, expected_accession="A0A024R161"
-    )
+    assert not verify_ensembl_alias_candidate(candidate, evidence, expected_accession="A0A024R161")
 
 
 def test_string_resolver_or_ensembl_xref_is_not_accepted_as_independent_source() -> None:
@@ -101,9 +102,7 @@ def test_string_resolver_or_ensembl_xref_is_not_accepted_as_independent_source()
         UniProtEnsemblEvidence("A0A024R161", "ENSP00000363412", 9606, "Ensembl"),
         UniProtEnsemblEvidence("A0A024R161", "ENSP00000363412", 9606, "STRING"),
     ]
-    assert not verify_ensembl_alias_candidate(
-        candidate, evidence, expected_accession="A0A024R161"
-    )
+    assert not verify_ensembl_alias_candidate(candidate, evidence, expected_accession="A0A024R161")
 
 
 def test_evidence_grouping_ignores_wrong_taxon_and_non_uniprot_sources() -> None:
