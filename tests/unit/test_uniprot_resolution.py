@@ -428,7 +428,7 @@ class _FakeSession:
 class _FakeMappingClient:
     def __init__(
         self,
-        grouped: dict[str, list[dict[str, Any]]],
+        grouped: dict[str, list[Any]],
         failed_ids: set[str],
         source_version: str,
     ) -> None:
@@ -448,7 +448,7 @@ class _FakeMappingClient:
 
     def map_accessions(
         self, accessions: list[str]
-    ) -> tuple[dict[str, list[dict[str, Any]]], set[str], str]:
+    ) -> tuple[dict[str, list[Any]], set[str], str]:
         self.calls += 1
         return self.grouped, self.failed_ids, self.source_version
 
@@ -461,6 +461,8 @@ def _cache_payload(accessions: list[str]) -> dict[str, Any]:
         "retrieved_at": "2026-12-02T10:00:00+00:00",
         "job_id": "cached-job",
         "results": {},
+        "normalized_results": {},
+        "metadata_lookups": 0,
         "failed_ids": [],
         "no_result_ids": accessions,
     }
