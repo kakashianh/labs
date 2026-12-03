@@ -393,7 +393,11 @@ def test_string_target_metadata_failure_aborts_before_database_writes(
         )
 
     assert session.added == []
-    assert not list(tmp_path.glob("*.json"))
+    sidecars = list(tmp_path.glob("*.failed-*.json"))
+    assert len(sidecars) == 1
+    failure = json.loads(sidecars[0].read_text(encoding="utf-8"))
+    assert failure["failure"]["kind"] == "target_metadata_lookup_failed"
+    assert failure["results"] == {accession: ["P06493"]}
 
 
 @pytest.mark.unit
