@@ -118,7 +118,7 @@ Do not run GO ingestion or STRING crawl while the cohort mapping outcomes remain
 - [ ] Cache snapshots retain raw response and normalized metadata provenance and are validated before reuse.
 - [ ] Failed refreshes preserve the previous active cache and do not write partial DB outcomes.
 - [ ] Existing chunk slicing, strict candidate/cardinality rules, cross-chunk collision handling, and UUID ownership remain unchanged.
-- [ ] Unit, integration, type-check, lint, format, and CLI smoke tests pass in CI.
+- [x] Unit, integration, type-check, lint, format, and CLI smoke tests pass in CI (run `47019374488`).
 - [ ] Live results for all 10 cohort accessions are inspectable and reproducible.
 - [ ] All original `uniprot` mapping rows and protein UUIDs remain unchanged.
 - [ ] GO ingestion and STRING crawl are run only after the full cohort has been reviewed and accepted.
@@ -135,7 +135,7 @@ Do not run GO ingestion or STRING crawl while the cohort mapping outcomes remain
 
 ## 6. Completion notes
 
-Implementation is prepared on branch `feat/pp15c-uniprot-target-normalization`: both ID Mapping target shapes are normalized, string/missing-taxonomy targets are enriched through UniProtKB REST, and normalized evidence is stored in cache schema v3. Metadata lookup failures and service `failedIds` are recorded in sidecars while preserving the previous active cache and aborting before database writes. Regression tests cover target variants, taxonomy policy, canonical accession evidence, metadata failures, duplicate/candidate cardinality, cache reuse/refresh, and UUID preservation. CI and live cohort validation are pending.
+Implementation is on branch `feat/pp15c-uniprot-target-normalization`, PR [#48](https://github.com/kakashianh/labs/pull/48), code commit `efd021b42c6beb54065ff7e87726cf2621e820c9`. Both ID Mapping target shapes are normalized; string/missing-taxonomy targets are enriched through UniProtKB REST; normalized evidence is stored in cache schema v3. Metadata lookup failures and service `failedIds` are recorded in sidecars while preserving the previous active cache and aborting before database writes. Regression tests cover target variants, taxonomy policy, canonical accession evidence, metadata failures, duplicate/candidate cardinality, cache reuse/refresh, and UUID preservation. GitHub Actions run [47019374488](https://github.com/kakashianh/labs/actions/runs/47019374488) passed Ruff lint, Ruff format, Mypy, unit tests, PostgreSQL integration tests, package/CLI smoke checks, and Docker Compose validation. Live cohort validation remains pending.
 
 Record implementation PR/commit and CI run; exact commands and exit codes; ID Mapping job IDs; raw target variants; UniProtKB metadata lookup outcomes; release and cache snapshot metadata; per-accession final classification; database before/after counts; cross-chunk collision results; and UUID-integrity query results.
 
