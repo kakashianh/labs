@@ -286,13 +286,13 @@ def _normalize_mapping_targets(
                 object_target: dict[str, Any] = {}
             elif isinstance(raw_target, dict):
                 object_target = raw_target
-                target_accession = (
+                raw_accession = (
                     raw_target.get("primaryAccession")
                     or raw_target.get("id")
                     or raw_target.get("uniProtkbId")
                 )
                 target_accession = (
-                    target_accession.strip() if isinstance(target_accession, str) else ""
+                    raw_accession.strip() if isinstance(raw_accession, str) else ""
                 )
             else:
                 raise UniProtMappingError(
@@ -338,7 +338,9 @@ def _normalize_mapping_targets(
 
             normalized_targets.append(
                 {
-                    **metadata,
+                    "primaryAccession": metadata["primaryAccession"],
+                    "organism": metadata["organism"],
+                    "entryType": metadata.get("entryType"),
                     "target_accession": target_accession,
                     "raw_target": raw_target,
                     "metadata_source": metadata_source,
