@@ -10,16 +10,27 @@ from protein3d.ingestion.string_identity import (
 )
 
 pytestmark = pytest.mark.unit
+ACCESSION = "A0A024R161"
+ENSEMBL_ID = "ENSP00000363412"
 
 
-def _candidate(accession: str, ensembl_id: str) -> EnsemblAliasCandidate:
+def make_candidate(
+    accession: str,
+    ensembl_id: str,
+    source: str = "Ensembl_UniProt",
+    taxon_id: int = 9606,
+) -> EnsemblAliasCandidate:
     stable_id = normalize_ensembl_protein_id(ensembl_id)
-    return EnsemblAliasCandidate(
-        string_id=f"9606.{stable_id}",
-        alias=accession,
-        source="Ensembl_UniProt",
-        taxon_id=9606,
-    )
+    return EnsemblAliasCandidate(f"9606.{stable_id}", accession, source, taxon_id)
+
+
+def make_evidence(
+    accession: str = ACCESSION,
+    ensembl_id: str = ENSEMBL_ID,
+    taxon_id: int = 9606,
+    source: str = "UniProtKB",
+) -> list[UniProtEnsemblEvidence]:
+    return [UniProtEnsemblEvidence(accession, ensembl_id, taxon_id, source)]
 
 
 @pytest.mark.parametrize(
@@ -30,49 +41,33 @@ def _candidate(accession: str, ensembl_id: str) -> EnsemblAliasCandidate:
         ("A0A024R0Y4", "ENSP00000481091.1"),
     ],
 )
-def test_reviewed_uniprotkb_pair_is_accepted(accession: str, ensembl_id: str) -> None:
-    evidence = [UniProtEnsemblEvidence(accession, ensembl_id, 9606, "UniProtKB")]
-    assert verify_ensembl_alias_candidate(
-        _candidate(accession, ensembl_id), evidence, expected_accession=accession
-    )
+def test_reviewed_pair_is_accepted(accession: str, ensembl_id: str) -> None:
+    item = make_candidate(accession, ensembl_id)
+    proof = make_evidence(accession, ensembl_id)
+    assert verify_ensembl_alias_candidate(item, proof, expected_accession=accession)
 
 
-def test_candidate_without_independent_evidence_is_rejected() -> None:
-    assert not verify_ensembl_alias_candidate(
-        _candidate("A0A024R161", "ENSP00000363412"),
-        [],
-        expected_accession="A0A024R161",
-    )
+def test_missing_evidence_is_rejected() -> None:
+    item = make_candidate(ACCESSION, ENSEMBL_ID)
+    assert not verify_ensembl_alias_candidate(item, [], expected_accession=ACCESSION)
 
 
 @pytest.mark.parametrize("source", ["Ensembl_HGNC", "Ensembl_UniProt_extra", "STRING"])
 def test_unapproved_source_is_rejected(source: str) -> None:
-    candidate = EnsemblAliasCandidate(
-        "9606.ENSP00000363412", "A0A024R161", source, 9606
-    )
-    evidence = [
-        UniProtEnsemblEvidence("A0A024R161", "ENSP00000363412", 9606, "UniProtKB")
-    ]
+    item = make_candidate(ACCESSION, ENSEMBL_ID, source)
     assert not verify_ensembl_alias_candidate(
-        candidate, evidence, expected_accession="A0A024R161"
+        item, make_evidence(), expected_accession=ACCESSION
     )
 
 
-def test_wrong_taxon_or_accession_is_rejected() -> None:
-    evidence = [
-        UniProtEnsemblEvidence("A0A024R161", "ENSP00000363412", 9606, "UniProtKB")
-    ]
-    wrong_taxon = EnsemblAliasCandidate(
-        "10090.ENSP00000363412", "A0A024R161", "Ensembl_UniProt", 10090
-    )
-    wrong_accession = EnsemblAliasCandidate(
-        "9606.ENSP00000363412", "A0A024R161_suffix", "Ensembl_UniProt", 9606
-    )
+def test_wrong_taxon_and_accession_are_rejected() -> None:
+    item = make_candidate(ACCESSION, ENSEMBL_ID, taxon_id=10090)
     assert not verify_ensembl_alias_candidate(
-        wrong_taxon, evidence, expected_accession="A0A024R161"
+        item, make_evidence(), expected_accession=ACCESSION
     )
+    item = make_candidate("A0A024R161_suffix", ENSEMBL_ID)
     assert not verify_ensembl_alias_candidate(
-        wrong_accession, evidence, expected_accession="A0A024R161"
+        item, make_evidence(), expected_accession=ACCESSION
     )
 
 
