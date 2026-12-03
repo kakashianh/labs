@@ -502,7 +502,6 @@ def _validate_mapping_payload(payload: Any, accessions: list[str]) -> bool:
                 or not isinstance(item.get("organism"), dict)
                 or not isinstance(item["organism"].get("taxonId"), int)
                 or isinstance(item["organism"].get("taxonId"), bool)
-                or not isinstance(item.get("target_accession"), str)
                 or item.get("metadata_source") not in {"idmapping", "uniprotkb_rest"}
                 or not isinstance(item.get("target_accession"), str)
                 or not re.fullmatch(r"[A-Z0-9]{6,10}", item["target_accession"])
