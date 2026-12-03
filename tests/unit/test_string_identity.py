@@ -75,13 +75,9 @@ def test_candidate_without_independent_evidence_is_rejected() -> None:
     "candidate",
     [
         EnsemblAliasCandidate("9606.ENSP00000363412", "A0A024R161", "Ensembl_HGNC", 9606),
-        EnsemblAliasCandidate(
-            "9606.ENSP00000363412", "A0A024R161", "Ensembl_UniProt_extra", 9606
-        ),
+        EnsemblAliasCandidate("9606.ENSP00000363412", "A0A024R161", "Ensembl_UniProt_extra", 9606),
         EnsemblAliasCandidate("10090.ENSP00000363412", "A0A024R161", "Ensembl_UniProt", 9606),
-        EnsemblAliasCandidate(
-            "9606.ENSP00000363412", "A0A024R161_suffix", "Ensembl_UniProt", 9606
-        ),
+        EnsemblAliasCandidate("9606.ENSP00000363412", "A0A024R161_suffix", "Ensembl_UniProt", 9606),
         EnsemblAliasCandidate("9606.ENSP00000363412", "A0A024R161", "Ensembl_UniProt", 10090),
     ],
 )
