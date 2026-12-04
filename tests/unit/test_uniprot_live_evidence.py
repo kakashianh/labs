@@ -53,7 +53,8 @@ def test_changed_ensembl_cross_reference_fails_closed() -> None:
 
 def test_wrong_taxonomy_fails_closed() -> None:
     result, evidence = live.revalidate_accession(
-        "A0A024R161", transport=lambda _url, _timeout: (200, _payload("A0A024R161", taxon=10090))
+        "A0A024R161",
+        transport=lambda _url, _timeout: (200, _payload("A0A024R161", taxon=10090)),
     )
     assert result.outcome == "identity_mismatch"
     assert evidence == ()
