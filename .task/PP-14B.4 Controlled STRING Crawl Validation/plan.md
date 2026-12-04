@@ -79,7 +79,8 @@ uv run --locked protein3d string-crawl \
   --release 12.5 \
   --taxon-id 9606 \
   --confidence-threshold 700 \
-  --sample-limit 10
+  --sample-limit 10 \
+  --expected-aliases-sha256 b65f730b993ed0c1bd72edf4565d3d425db42861101b29699704810e8f125680
 ```
 
 Capture stdout and stderr to a durable report log under data/reports/ (not /tmp). Do not execute concurrently or launch a second crawl while the first run is active.
@@ -92,6 +93,7 @@ The crawl must:
 - Use exact approved Ensembl aliases only for the three GO accessions.
 - Preserve ordinary UniProt namespace aliases and existing semantics.
 - Retain confidence threshold 700 and existing edge filters/deduplication rules.
+- Require `--expected-aliases-sha256`; verify the downloaded/restored aliases bytes before MinIO upload and parsing, and bind the expected pin plus observed checksum to run provenance.
 - Fail closed if live evidence changes, the pinned alias artifact is missing/changed, or exact identity verification fails.
 - Preserve existing idempotency and dataset-run semantics.
 
