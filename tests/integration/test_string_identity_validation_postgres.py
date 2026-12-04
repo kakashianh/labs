@@ -27,8 +27,7 @@ def test_identity_validation_uses_read_only_cohort_and_creates_no_ingestion_rows
     aliases_file = tmp_path / "9606.protein.aliases.txt.gz"
     with gzip.open(aliases_file, "wt", encoding="utf-8") as stream:
         stream.write(
-            "#string_protein_id\talias\tsource\n"
-            f"9606.{ensembl_id}\t{accession}\tEnsembl_UniProt\n"
+            f"#string_protein_id\talias\tsource\n9606.{ensembl_id}\t{accession}\tEnsembl_UniProt\n"
         )
     checksum = hashlib.sha256(aliases_file.read_bytes()).hexdigest()
 
