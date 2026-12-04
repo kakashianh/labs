@@ -27,7 +27,7 @@ def _live_result(accession: str = ACCESSION) -> LiveEvidenceResult:
         response_sha256="a" * 64,
         primary_accession=accession,
         taxon_id=9606,
-        observed_ensembl_ids=(ENSEMBL_ID,),
+        observed_ensembl_ids=(ENSEMBL_ID, "ENSP00000999999"),
         error=None,
     )
 
@@ -71,6 +71,7 @@ def test_validation_reports_verified_go_and_never_queries_no_go(
             [
                 (f"9606.{ENSEMBL_ID}", ACCESSION, "Ensembl_UniProt"),
                 ("9606.ENSP00000000000", "A0A024QZ33", "Ensembl_UniProt"),
+                ("9606.ENSP00000999999", ACCESSION, "Ensembl_UniProt"),
             ]
         ),
     )
@@ -85,7 +86,14 @@ def test_validation_reports_verified_go_and_never_queries_no_go(
         calls.append(accessions)
         return (
             {ACCESSION: _live_result()},
-            {ACCESSION: (UniProtEnsemblEvidence(ACCESSION, ENSEMBL_ID, 9606, "UniProtKB"),)},
+            {
+                ACCESSION: (
+                    UniProtEnsemblEvidence(ACCESSION, ENSEMBL_ID, 9606, "UniProtKB"),
+                    UniProtEnsemblEvidence(
+                        ACCESSION, "ENSP00000999999", 9606, "UniProtKB"
+                    ),
+                )
+            },
         )
 
     summary = validation.run_identity_validation(
