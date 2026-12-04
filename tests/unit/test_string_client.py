@@ -193,8 +193,6 @@ def test_disk_backed_edge_index_deduplicates_and_detects_conflicts() -> None:
 
 
 def test_iter_ensembl_uniprot_aliases_only_yields_exact_namespace(tmp_path: Path) -> None:
-    import gzip
-
     from protein3d.ingestion.string_client import iter_ensembl_uniprot_aliases
 
     aliases_path = tmp_path / "aliases.txt.gz"
