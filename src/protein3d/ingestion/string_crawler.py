@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
 import sqlite3
 import uuid
 from collections import Counter
@@ -459,17 +460,17 @@ def run_string_crawl(
                         timeout_seconds=timeout,
                         max_retries=retries,
                     )
-                download_results[resource] = result
-
-                # Fail closed before the alias artifact is uploaded or parsed. This applies
-                # equally to fresh downloads, local cache hits, and MinIO checkpoint restores.
+                # Snapshot the alias bytes so the exact verified artifact is also the one
+                # uploaded and parsed; do not trust a mutable cache path after verification.
                 if resource == "protein.aliases":
+                    aliases_snapshot = root / "9606.protein.aliases.txt.gz"
+                    shutil.copyfile(result.path, aliases_snapshot)
                     try:
-                        actual_aliases_sha256 = _verify_aliases_checksum(
-                            result.path, expected_aliases_sha256
+                        snapshot_checksum = _verify_aliases_checksum(
+                            aliases_snapshot, expected_aliases_sha256
                         )
                     except ValueError:
-                        actual_aliases_sha256 = verify_file_integrity(result.path).checksum
+                        actual_aliases_sha256 = verify_file_integrity(aliases_snapshot).checksum
                         run.provenance = {
                             **run.provenance,
                             "aliases_checksum_verification": {
@@ -480,15 +481,24 @@ def run_string_crawl(
                         }
                         session.commit()
                         raise
+                    snapshot_integrity = verify_file_integrity(aliases_snapshot)
+                    result = DownloadResult(
+                        aliases_snapshot,
+                        result.url,
+                        snapshot_integrity.size_bytes,
+                        snapshot_checksum,
+                        result.attempts,
+                    )
                     run.provenance = {
                         **run.provenance,
                         "aliases_checksum_verification": {
                             "status": "verified",
                             "expected_sha256": expected_aliases_sha256,
-                            "actual_sha256": actual_aliases_sha256,
+                            "actual_sha256": snapshot_checksum,
                         },
                     }
                     session.commit()
+                download_results[resource] = result
 
                 if (
                     checkpoint.get("status") == "completed"
@@ -561,10 +571,10 @@ def run_string_crawl(
                         "checkpoint_status": "completed",
                     },
                 )
+            aliases_path = download_results["protein.aliases"].path
             links_download = download_results["protein.links.detailed"]
 
-            # Recheck the parser input after checkpoint/download handling to detect local
-            # cache mutation between artifact verification and alias parsing.
+            # Recheck the immutable run-local snapshot immediately before parsing.
             actual_aliases_sha256 = _verify_aliases_checksum(
                 aliases_path, expected_aliases_sha256
             )
