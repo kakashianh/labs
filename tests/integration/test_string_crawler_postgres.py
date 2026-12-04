@@ -85,6 +85,7 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
         "9606.ENSP00000363412\t9606.ENSP9999\t1\t2\t3\t4\t5\t6\t7\t900\n",
     )
 
+    expected_aliases_sha256 = hashlib.sha256(aliases_source.read_bytes()).hexdigest()
     download_calls: Counter[str] = Counter()
 
     def fake_download(
@@ -179,26 +180,69 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
 
                 settings = Settings()
                 manifest_path = tmp_path / "manifests" / "string-run.jsonl"
+
+                # A changed alias artifact must fail before upload or links download.
+                with pytest.raises(ValueError, match="SHA-256 mismatch"):
+                    string_crawler.run_string_crawl(
+                        session,
+                        settings,
+                        manifest_path,
+                        sample_limit=None,
+                        expected_aliases_sha256="0" * 64,
+                    )
+                assert _MemoryMinio.objects == {}
+                assert download_calls == {"aliases": 1}
+                mismatch_run = session.scalar(select(DatasetRun))
+                assert mismatch_run is not None and mismatch_run.status == "failed"
+                assert mismatch_run.parameters["expected_aliases_sha256"] == "0" * 64
+                assert mismatch_run.provenance["aliases_checksum_verification"] == {
+                    "status": "mismatch",
+                    "expected_sha256": "0" * 64,
+                    "actual_sha256": expected_aliases_sha256,
+                }
+                # The failed bytes remain quarantined in cache; explicitly remove them before
+                # the next controlled attempt rather than silently substituting another artifact.
+                (
+                    tmp_path / "data/cache/string/12.5/9606.protein.aliases.txt.gz"
+                ).unlink()
+
                 with pytest.raises(StringSourceError, match="simulated interruption"):
                     string_crawler.run_string_crawl(
-                        session, settings, manifest_path, sample_limit=None
+                        session,
+                        settings,
+                        manifest_path,
+                        sample_limit=None,
+                        expected_aliases_sha256=expected_aliases_sha256,
                     )
 
-                failed_run = session.scalar(select(DatasetRun))
-                assert failed_run is not None and failed_run.status == "failed"
+                failed_run = next(
+                    item
+                    for item in session.scalars(select(DatasetRun)).all()
+                    if (
+                        item.parameters["expected_aliases_sha256"]
+                        == expected_aliases_sha256
+                    )
+                )
+                assert failed_run.status == "failed"
                 checkpoints = failed_run.provenance["resource_checkpoints"]
                 assert checkpoints["protein.aliases"]["status"] == "completed"
                 assert "protein.links.detailed" not in checkpoints
-                (tmp_path / "data/cache/string/12.5/9606.protein.aliases.txt.gz").unlink()
+                (
+                    tmp_path / "data/cache/string/12.5/9606.protein.aliases.txt.gz"
+                ).unlink()
 
                 summary = string_crawler.run_string_crawl(
-                    session, settings, manifest_path, sample_limit=None
+                    session,
+                    settings,
+                    manifest_path,
+                    sample_limit=None,
+                    expected_aliases_sha256=expected_aliases_sha256,
                 )
                 assert summary.cohort_size == 2
                 assert summary.mapped_proteins == 2
                 assert summary.accepted_interactions == 1
                 assert summary.out_of_cohort == 1
-                assert download_calls == {"aliases": 1, "links": 2}
+                assert download_calls == {"aliases": 2, "links": 2}
                 assert summary.validated_dataset_uri is not None
                 assert summary.manifest_uri.endswith(".jsonl")
                 quality_payload = next(
@@ -225,18 +269,43 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
 
                 object_count = len(_MemoryMinio.objects)
                 second_summary = string_crawler.run_string_crawl(
-                    session, settings, manifest_path, sample_limit=None
+                    session,
+                    settings,
+                    manifest_path,
+                    sample_limit=None,
+                    expected_aliases_sha256=expected_aliases_sha256,
                 )
                 assert second_summary == summary
                 assert len(_MemoryMinio.objects) == object_count
-                assert download_calls == {"aliases": 1, "links": 2}
+                assert download_calls == {"aliases": 2, "links": 2}
 
-                assert session.scalar(select(func.count()).select_from(DatasetRun)) == 1
-                assert session.scalar(select(func.count()).select_from(Job)) == 1
+                assert session.scalar(select(func.count()).select_from(DatasetRun)) == 2
+                assert session.scalar(select(func.count()).select_from(Job)) == 2
                 assert session.scalar(select(func.count()).select_from(Artifact)) == 7
-                completed_run = session.scalar(select(DatasetRun))
-                completed_job = session.scalar(select(Job))
+                completed_run = next(
+                    item
+                    for item in session.scalars(select(DatasetRun)).all()
+                    if item.status == "completed"
+                )
+                completed_job = session.scalar(
+                    select(Job).where(
+                        Job.dataset_run_id == completed_run.dataset_run_id
+                    )
+                )
                 assert completed_run is not None and completed_run.status == "completed"
+                assert (
+                    completed_run.parameters["expected_aliases_sha256"]
+                    == expected_aliases_sha256
+                )
+                assert (
+                    completed_run.parameters["aliases_checksum_policy"]
+                    == string_crawler.ALIASES_CHECKSUM_POLICY
+                )
+                assert completed_run.provenance["aliases_checksum_verification"] == {
+                    "status": "verified",
+                    "expected_sha256": expected_aliases_sha256,
+                    "actual_sha256": expected_aliases_sha256,
+                }
                 assert completed_job is not None and completed_job.status == "succeeded"
                 assert all(
                     checkpoint["status"] == "completed"
