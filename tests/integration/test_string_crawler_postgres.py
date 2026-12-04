@@ -85,6 +85,7 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
         "9606.ENSP00000363412\t9606.ENSP9999\t1\t2\t3\t4\t5\t6\t7\t900\n",
     )
 
+    expected_aliases_sha256 = hashlib.sha256(aliases_source.read_bytes()).hexdigest()
     download_calls: Counter[str] = Counter()
 
     def fake_download(
@@ -181,7 +182,11 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                 manifest_path = tmp_path / "manifests" / "string-run.jsonl"
                 with pytest.raises(StringSourceError, match="simulated interruption"):
                     string_crawler.run_string_crawl(
-                        session, settings, manifest_path, sample_limit=None
+                        session,
+                        settings,
+                        manifest_path,
+                        sample_limit=None,
+                        expected_aliases_sha256=expected_aliases_sha256,
                     )
 
                 failed_run = session.scalar(select(DatasetRun))
@@ -192,7 +197,11 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                 (tmp_path / "data/cache/string/12.5/9606.protein.aliases.txt.gz").unlink()
 
                 summary = string_crawler.run_string_crawl(
-                    session, settings, manifest_path, sample_limit=None
+                    session,
+                    settings,
+                    manifest_path,
+                    sample_limit=None,
+                    expected_aliases_sha256=expected_aliases_sha256,
                 )
                 assert summary.cohort_size == 2
                 assert summary.mapped_proteins == 2
@@ -237,6 +246,14 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                 completed_run = session.scalar(select(DatasetRun))
                 completed_job = session.scalar(select(Job))
                 assert completed_run is not None and completed_run.status == "completed"
+                assert (
+                    completed_run.parameters["aliases_artifact_sha256"]
+                    == expected_aliases_sha256
+                )
+                assert (
+                    completed_run.parameters["aliases_checksum_policy"]
+                    == string_crawler.ALIASES_CHECKSUM_POLICY
+                )
                 assert completed_job is not None and completed_job.status == "succeeded"
                 assert all(
                     checkpoint["status"] == "completed"
