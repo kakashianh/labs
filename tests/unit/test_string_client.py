@@ -197,10 +197,10 @@ def test_iter_ensembl_uniprot_aliases_only_yields_exact_namespace(tmp_path: Path
 
     aliases_path = tmp_path / "aliases.txt.gz"
     with gzip.open(aliases_path, "wt", encoding="utf-8") as output:
-        output.write("9606\\tENSP00000363412\\tA0A024R161\\tEnsembl_UniProt\\n")
-        output.write("9606\\tENSP00000363412\\tA0A024R161\\tEnsembl_HGNC\\n")
-        output.write("10090\\tENSP00000363412\\tA0A024R161\\tEnsembl_UniProt\\n")
-        output.write("9606\\tENSP00000363412\\tA0A024R161\\tUniProt_AC\\n")
+        output.write("9606\tENSP00000363412\tA0A024R161\tEnsembl_UniProt\n")
+        output.write("9606\tENSP00000363412\tA0A024R161\tEnsembl_HGNC\n")
+        output.write("10090\tENSP00000363412\tA0A024R161\tEnsembl_UniProt\n")
+        output.write("9606\tENSP00000363412\tA0A024R161\tUniProt_AC\n")
 
     assert list(iter_ensembl_uniprot_aliases(aliases_path, 9606)) == [
         ("9606.ENSP00000363412", "A0A024R161", "Ensembl_UniProt")
