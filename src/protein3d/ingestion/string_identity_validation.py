@@ -106,13 +106,39 @@ def run_identity_validation(
 
     raw_aliases = aliases_file.read_bytes()
     actual_checksum = hashlib.sha256(raw_aliases).hexdigest()
+    cohort, original_by_uuid = _read_only_cohort(engine, sample_limit)
     if actual_checksum != expected_checksum:
+        run_timestamp = datetime.now(UTC).isoformat()
+        failure_records = [
+            {
+                "run_timestamp": run_timestamp,
+                "schema_version": REPORT_SCHEMA_VERSION,
+                "string_release": "12.5",
+                "taxon_id": 9606,
+                "original_accession": original_by_uuid.get(protein_uuid),
+                "canonical_accession": accession,
+                "protein_uuid": protein_uuid,
+                "policy_decision": (
+                    "GO" if accession in APPROVED_ENSEMBL_BY_ACCESSION else "NO_GO"
+                ),
+                "outcome": "checksum_mismatch",
+                "reason_code": "checksum_mismatch",
+                "aliases_artifact": {
+                    "path": str(aliases_file),
+                    "size_bytes": len(raw_aliases),
+                    "sha256": actual_checksum,
+                    "expected_sha256": expected_checksum,
+                },
+                "uniprotkb": None,
+            }
+            for accession, protein_uuid in sorted(cohort.items())
+        ]
+        _write_jsonl(output_path, failure_records)
         raise ValueError(
             "STRING aliases SHA-256 mismatch: "
             f"expected={expected_checksum}, actual={actual_checksum}"
         )
 
-    cohort, original_by_uuid = _read_only_cohort(engine, sample_limit)
     aliases_by_accession: dict[str, list[tuple[str, str, str]]] = defaultdict(list)
     for string_id, alias, source in iter_ensembl_uniprot_aliases(aliases_file, taxon_id=9606):
         aliases_by_accession[alias].append((string_id, alias, source))
@@ -178,7 +204,18 @@ def run_identity_validation(
             )
         ]
         if live_result is None or live_result.outcome == "request_failed":
-            outcome, reason = "request_failed", "request_failure"
+            error_text = live_result.error if live_result is not None else ""
+            if error_text and (
+                "Invalid UniProtKB JSON" in error_text
+                or "missing primaryAccession" in error_text
+                or "missing uniProtKBCrossReferences" in error_text
+            ):
+                outcome, reason = "malformed_response", "malformed_response"
+            else:
+                outcome, reason = "request_failed", "request_failure"
+            failed_count += 1
+        elif live_result.taxon_id is not None and live_result.taxon_id != 9606:
+            outcome, reason = "identity_mismatch", "wrong_taxonomy"
             failed_count += 1
         elif live_result.outcome != "verified":
             outcome, reason = "identity_mismatch", "identity_mismatch"
