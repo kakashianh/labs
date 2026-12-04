@@ -33,9 +33,7 @@ def test_live_exact_pair_is_verified_and_checksummed() -> None:
     assert result.outcome == "verified"
     assert result.response_sha256
     assert evidence == (
-        string_identity.UniProtEnsemblEvidence(
-            "A0A024R161", "ENSP00000363412", 9606, "UniProtKB"
-        ),
+        string_identity.UniProtEnsemblEvidence("A0A024R161", "ENSP00000363412", 9606, "UniProtKB"),
     )
 
 
@@ -121,9 +119,7 @@ def test_each_invocation_fetches_live_instead_of_replaying_cache() -> None:
 
 def test_alias_requires_exact_live_evidence() -> None:
     evidence = (
-        string_identity.UniProtEnsemblEvidence(
-            "A0A024R161", "ENSP00000363412", 9606, "UniProtKB"
-        ),
+        string_identity.UniProtEnsemblEvidence("A0A024R161", "ENSP00000363412", 9606, "UniProtKB"),
     )
     assert live.verified_string_alias(
         string_id="9606.ENSP00000363412",
