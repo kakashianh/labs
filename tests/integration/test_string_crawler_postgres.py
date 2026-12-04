@@ -216,7 +216,7 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                 failed_run = next(
                     item
                     for item in session.scalars(select(DatasetRun)).all()
-                    if item.parameters["aliases_artifact_sha256"] == expected_aliases_sha256
+                    if item.parameters["expected_aliases_sha256"] == expected_aliases_sha256
                 )
                 assert failed_run.status == "failed"
                 checkpoints = failed_run.provenance["resource_checkpoints"]
