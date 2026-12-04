@@ -200,3 +200,109 @@ def test_cli_requires_pinned_alias_checksum() -> None:
     assert args.command == "string-identity-validate"
     assert args.expected_aliases_sha256 == "b" * 64
     assert args.sample_limit == 10
+
+
+@pytest.mark.parametrize(
+    ("alias_rows", "expected_reason"),
+    [
+        ([], "absent_alias"),
+        ([("9606.ENSP00000999999", ACCESSION, "Ensembl_UniProt")], "identity_mismatch"),
+    ],
+)
+def test_missing_or_mismatched_reviewed_alias_fails_closed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    alias_rows: list[tuple[str, str, str]],
+    expected_reason: str,
+) -> None:
+    aliases_file = tmp_path / "aliases.txt.gz"
+    checksum = _write_aliases(aliases_file)
+    protein_uuid = "11111111-1111-1111-1111-111111111111"
+    monkeypatch.setattr(
+        validation,
+        "_read_only_cohort",
+        lambda engine, sample_limit: (
+            {ACCESSION: protein_uuid},
+            {protein_uuid: ACCESSION},
+        ),
+    )
+    monkeypatch.setattr(
+        validation,
+        "iter_ensembl_uniprot_aliases",
+        lambda path, taxon_id: iter(alias_rows),
+    )
+
+    def fake_live(
+        accessions: list[str], *, timeout_seconds: float
+    ) -> tuple[
+        dict[str, LiveEvidenceResult],
+        dict[str, tuple[UniProtEnsemblEvidence, ...]],
+    ]:
+        return (
+            {ACCESSION: _live_result()},
+            {ACCESSION: (UniProtEnsemblEvidence(ACCESSION, ENSEMBL_ID, 9606, "UniProtKB"),)},
+        )
+
+    summary = validation.run_identity_validation(
+        object(),  # type: ignore[arg-type]
+        aliases_file=aliases_file,
+        expected_aliases_sha256=checksum,
+        output_path=tmp_path / "identity.jsonl",
+        live_revalidator=fake_live,
+    )
+    record = json.loads((tmp_path / "identity.jsonl").read_text().strip())
+    assert summary.failed == 1
+    assert record["reason_code"] == expected_reason
+
+
+def test_live_uniprot_failure_is_reported_and_fails_closed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    aliases_file = tmp_path / "aliases.txt.gz"
+    checksum = _write_aliases(aliases_file)
+    protein_uuid = "11111111-1111-1111-1111-111111111111"
+    monkeypatch.setattr(
+        validation,
+        "_read_only_cohort",
+        lambda engine, sample_limit: (
+            {ACCESSION: protein_uuid},
+            {protein_uuid: ACCESSION},
+        ),
+    )
+    monkeypatch.setattr(
+        validation,
+        "iter_ensembl_uniprot_aliases",
+        lambda path, taxon_id: iter(()),
+    )
+
+    def failed_live(
+        accessions: list[str], *, timeout_seconds: float
+    ) -> tuple[
+        dict[str, LiveEvidenceResult],
+        dict[str, tuple[UniProtEnsemblEvidence, ...]],
+    ]:
+        failed = LiveEvidenceResult(
+            accession=ACCESSION,
+            outcome="request_failed",
+            source_url=f"https://rest.uniprot.org/uniprotkb/{ACCESSION}.json",
+            retrieved_at="2026-12-04T00:00:00+00:00",
+            http_status=503,
+            response_sha256="c" * 64,
+            primary_accession=None,
+            taxon_id=None,
+            observed_ensembl_ids=(),
+            error="HTTPError: UniProtKB returned HTTP 503",
+        )
+        return {ACCESSION: failed}, {}
+
+    summary = validation.run_identity_validation(
+        object(),  # type: ignore[arg-type]
+        aliases_file=aliases_file,
+        expected_aliases_sha256=checksum,
+        output_path=tmp_path / "failure.jsonl",
+        live_revalidator=failed_live,
+    )
+    record = json.loads((tmp_path / "failure.jsonl").read_text().strip())
+    assert summary.failed == 1
+    assert record["reason_code"] == "request_failure"
