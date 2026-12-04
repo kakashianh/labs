@@ -33,12 +33,12 @@ Revalidate the three PP-14B-approved UniProtKB → Ensembl protein cross-referen
 ## Implementation steps
 
 - [x] Record approved scope and acceptance criteria.
-- [ ] Implement bounded live UniProtKB retrieval with injectable transport for deterministic tests.
-- [ ] Validate response schema, primary accession, taxonomy, and exact reviewed Ensembl protein ID.
-- [ ] Integrate verified aliases into STRING crosswalk while preserving the existing UniProt alias path.
-- [ ] Include per-accession live evidence provenance in quality report and immutable artifact output.
-- [ ] Add tests for exact match, mismatch/changed data, wrong taxonomy, malformed response, HTTP failure/timeout, and fresh re-fetch (no stale cache replay).
-- [ ] Run lint, format, mypy, unit tests, PostgreSQL integration tests, package/CLI smoke, and Docker Compose validation.
+- [x] Implement bounded live UniProtKB retrieval with injectable transport for deterministic tests.
+- [x] Validate response schema, primary accession, taxonomy, and exact reviewed Ensembl protein ID.
+- [x] Integrate verified aliases into STRING crosswalk while preserving the existing UniProt alias path.
+- [x] Include per-accession live evidence provenance in quality report and immutable artifact output.
+- [x] Add tests for exact match, mismatch/changed data, wrong taxonomy, malformed response, HTTP failure/timeout, and fresh re-fetch (no stale cache replay).
+- [ ] Run lint, format, mypy, unit tests, PostgreSQL integration tests, package/CLI smoke, and Docker Compose validation (CI pending).
 - [ ] Review PR and CI before any separate bounded live STRING validation is approved.
 
 ## Acceptance criteria
