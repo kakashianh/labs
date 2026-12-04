@@ -125,11 +125,7 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
             observed_ensembl_ids=("ENSP00000363412",),
             error=None,
         )
-        evidence = (
-            UniProtEnsemblEvidence(
-                "A0A024R161", "ENSP00000363412", 9606, "UniProtKB"
-            ),
-        )
+        evidence = (UniProtEnsemblEvidence("A0A024R161", "ENSP00000363412", 9606, "UniProtKB"),)
         return {"A0A024R161": result}, {"A0A024R161": evidence}
 
     monkeypatch.setattr(string_crawler, "MinioObjectStore", _MemoryMinio)
@@ -206,7 +202,8 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                 assert summary.validated_dataset_uri is not None
                 assert summary.manifest_uri.endswith(".jsonl")
                 quality_payload = next(
-                    payload for key, payload in _MemoryMinio.objects.items()
+                    payload
+                    for key, payload in _MemoryMinio.objects.items()
                     if "/quality-report-" in key
                 )
                 quality_report = json.loads(quality_payload)
@@ -215,20 +212,16 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                     == "verified"
                 )
                 crosswalk_payload = next(
-                    payload for key, payload in _MemoryMinio.objects.items()
-                    if "/crosswalk-" in key
+                    payload for key, payload in _MemoryMinio.objects.items() if "/crosswalk-" in key
                 )
                 crosswalk_rows = [
-                    json.loads(line)
-                    for line in crosswalk_payload.decode().splitlines()
+                    json.loads(line) for line in crosswalk_payload.decode().splitlines()
                 ]
                 approved_row = next(
                     row for row in crosswalk_rows if row["uniprot_accession"] == "A0A024R161"
                 )
                 assert approved_row["mapping_status"] == "mapped"
-                assert approved_row["alias_sources"]["9606.ENSP00000363412"] == [
-                    "Ensembl_UniProt"
-                ]
+                assert approved_row["alias_sources"]["9606.ENSP00000363412"] == ["Ensembl_UniProt"]
 
                 object_count = len(_MemoryMinio.objects)
                 second_summary = string_crawler.run_string_crawl(
