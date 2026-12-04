@@ -145,8 +145,16 @@ def revalidate_accession(
                 else "identity_mismatch"
             )
             result = LiveEvidenceResult(
-                accession, outcome, url, datetime.now(UTC).isoformat(), status, checksum,
-                primary, taxon, observed, None
+                accession,
+                outcome,
+                url,
+                datetime.now(UTC).isoformat(),
+                status,
+                checksum,
+                primary,
+                taxon,
+                observed,
+                None,
             )
             if outcome != "verified":
                 return result, ()
@@ -182,9 +190,16 @@ def revalidate_accession(
                 sleep(min(max(retry_after, 2**attempt), 30))
     return (
         LiveEvidenceResult(
-            accession, "request_failed", url, datetime.now(UTC).isoformat(), last_http_status,
-            last_response_sha256, None, None, (),
-            last_error or "UniProtKB request failed"
+            accession,
+            "request_failed",
+            url,
+            datetime.now(UTC).isoformat(),
+            last_http_status,
+            last_response_sha256,
+            None,
+            None,
+            (),
+            last_error or "UniProtKB request failed",
         ),
         (),
     )
