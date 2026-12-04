@@ -80,9 +80,7 @@ def test_identity_validation_uses_read_only_cohort_and_creates_no_ingestion_rows
                 )
 
             with Session(engine) as session:
-                before_mappings = session.scalar(
-                    select(func.count()).select_from(ProteinIdMapping)
-                )
+                before_mappings = session.scalar(select(func.count()).select_from(ProteinIdMapping))
                 before_runs = session.scalar(select(func.count()).select_from(DatasetRun))
                 before_jobs = session.scalar(select(func.count()).select_from(Job))
 
