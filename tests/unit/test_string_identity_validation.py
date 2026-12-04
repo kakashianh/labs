@@ -1,0 +1,159 @@
+from __future__ import annotations
+
+import gzip
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+from protein3d.ingestion import string_identity_validation as validation
+from protein3d.ingestion.string_identity import UniProtEnsemblEvidence
+from protein3d.ingestion.uniprot_live_evidence import LiveEvidenceResult
+
+pytestmark = pytest.mark.unit
+
+ACCESSION = "A0A024R161"
+ENSEMBL_ID = "ENSP00000363412"
+
+
+def _live_result(accession: str = ACCESSION) -> LiveEvidenceResult:
+    return LiveEvidenceResult(
+        accession=accession,
+        outcome="verified",
+        source_url=f"https://rest.uniprot.org/uniprotkb/{accession}.json",
+        retrieved_at="2026-12-04T00:00:00+00:00",
+        http_status=200,
+        response_sha256="a" * 64,
+        primary_accession=accession,
+        taxon_id=9606,
+        observed_ensembl_ids=(ENSEMBL_ID,),
+        error=None,
+    )
+
+
+def _write_aliases(path: Path) -> str:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with gzip.open(path, "wt", encoding="utf-8") as stream:
+        stream.write(
+            "#string_protein_id\talias\tsource\n"
+            f"9606.{ENSEMBL_ID}\t{ACCESSION}\tEnsembl_UniProt\n"
+            "9606.ENSP00000000000\tA0A024QZ33\tEnsembl_UniProt\n"
+            "9606.ENSP00000000001\tA0A024R161\tUniProt_AC\n"
+            "10090.ENSP00000000002\tA0A024R161\tEnsembl_UniProt\n"
+        )
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_validation_reports_verified_go_and_never_queries_no_go(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    aliases_file = tmp_path / "aliases.txt.gz"
+    checksum = _write_aliases(aliases_file)
+    monkeypatch.setattr(
+        validation,
+        "_read_only_cohort",
+        lambda engine, sample_limit: (
+            {ACCESSION: "11111111-1111-1111-1111-111111111111",
+             "A0A024QZ33": "22222222-2222-2222-2222-222222222222"},
+            {
+                "11111111-1111-1111-1111-111111111111": ACCESSION,
+                "22222222-2222-2222-2222-222222222222": "A0A024QZ33",
+            },
+        ),
+    )
+    monkeypatch.setattr(
+        validation,
+        "iter_ensembl_uniprot_aliases",
+        lambda path, taxon_id: iter(
+            [
+                (f"9606.{ENSEMBL_ID}", ACCESSION, "Ensembl_UniProt"),
+                ("9606.ENSP00000000000", "A0A024QZ33", "Ensembl_UniProt"),
+            ]
+        ),
+    )
+    calls: list[list[str]] = []
+
+    def fake_live(accessions: list[str], *, timeout_seconds: float):
+        calls.append(accessions)
+        return (
+            {ACCESSION: _live_result()},
+            {
+                ACCESSION: (
+                    UniProtEnsemblEvidence(ACCESSION, ENSEMBL_ID, 9606, "UniProtKB"),
+                )
+            },
+        )
+
+    summary = validation.run_identity_validation(
+        object(),  # type: ignore[arg-type]
+        aliases_file=aliases_file,
+        expected_aliases_sha256=checksum,
+        output_path=tmp_path / "report" / "identity.jsonl",
+        sample_limit=10,
+        live_revalidator=fake_live,
+    )
+
+    assert calls == [[ACCESSION]]
+    assert summary.cohort_size == 2
+    assert summary.verified == 1
+    assert summary.failed == 0
+    assert summary.not_approved == 1
+    records = [
+        json.loads(line)
+        for line in (tmp_path / "report" / "identity.jsonl").read_text().splitlines()
+    ]
+    assert records[0]["outcome"] == "not_approved_not_queried"
+    assert records[0]["uniprotkb"] is None
+    assert records[1]["outcome"] == "verified"
+    assert records[1]["matching_string_ids"] == [f"9606.{ENSEMBL_ID}"]
+    assert records[1]["aliases_artifact"]["sha256"] == checksum
+
+
+def test_checksum_mismatch_fails_before_cohort_or_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    aliases_file = tmp_path / "aliases.txt.gz"
+    _write_aliases(aliases_file)
+    cohort_calls: list[bool] = []
+    network_calls: list[bool] = []
+    monkeypatch.setattr(
+        validation, "_read_only_cohort", lambda *args: cohort_calls.append(True)
+    )
+
+    def fake_live(*args, **kwargs):
+        network_calls.append(True)
+        return {}, {}
+
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        validation.run_identity_validation(
+            object(),  # type: ignore[arg-type]
+            aliases_file=aliases_file,
+            expected_aliases_sha256="0" * 64,
+            output_path=tmp_path / "report.jsonl",
+            live_revalidator=fake_live,
+        )
+    assert cohort_calls == []
+    assert network_calls == []
+
+
+def test_invalid_checksum_format_is_rejected(tmp_path: Path) -> None:
+    aliases_file = tmp_path / "aliases.txt.gz"
+    _write_aliases(aliases_file)
+    with pytest.raises(ValueError, match="64 lowercase hexadecimal"):
+        validation.run_identity_validation(
+            object(),  # type: ignore[arg-type]
+            aliases_file=aliases_file,
+            expected_aliases_sha256="not-a-checksum",
+            output_path=tmp_path / "report.jsonl",
+        )
+
+
+def test_missing_alias_artifact_is_rejected(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        validation.run_identity_validation(
+            object(),  # type: ignore[arg-type]
+            aliases_file=tmp_path / "missing.txt.gz",
+            expected_aliases_sha256="0" * 64,
+            output_path=tmp_path / "report.jsonl",
+        )
