@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import uuid
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -56,7 +57,7 @@ def _read_only_cohort(
                 cohort = _cohort_snapshot(session, 9606, sample_limit)
                 original_by_uuid: dict[str, str | None] = {}
                 for protein_id in set(cohort.values()):
-                    protein = session.get(Protein, protein_id)
+                    protein = session.get(Protein, uuid.UUID(protein_id))
                     if protein is not None:
                         original_by_uuid[protein_id] = protein.canonical_accession
                 return cohort, original_by_uuid
