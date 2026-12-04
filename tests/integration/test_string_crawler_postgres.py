@@ -75,14 +75,14 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
     _write_gzip(
         aliases_source,
         "#string_protein_id\talias\tsource\n"
-        "9606.ENSP0001\tP12345\tUniProt_AC\n"
+        "9606.ENSP00000363412\tA0A024R161\tUniProt_AC\n"
         "9606.ENSP0002\tQ12345\tUniProt_AC\n",
     )
     _write_gzip(
         links_source,
         "#protein1\tprotein2\tneighborhood\tfusion\tcooccurence\tcoexpression\texperimental\tdatabase\ttextmining\tcombined_score\n"
-        "9606.ENSP0001\t9606.ENSP0002\t1\t2\t3\t4\t5\t6\t7\t850\n"
-        "9606.ENSP0001\t9606.ENSP9999\t1\t2\t3\t4\t5\t6\t7\t900\n",
+        "9606.ENSP00000363412\t9606.ENSP0002\t1\t2\t3\t4\t5\t6\t7\t850\n"
+        "9606.ENSP00000363412\t9606.ENSP9999\t1\t2\t3\t4\t5\t6\t7\t900\n",
     )
 
     download_calls: Counter[str] = Counter()
