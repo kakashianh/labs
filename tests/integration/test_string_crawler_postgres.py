@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import json
 import shutil
 import uuid
 from collections import Counter
@@ -208,14 +209,14 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                     payload for key, payload in _MemoryMinio.objects.items()
                     if "/quality-report-" in key
                 )
-                quality_report = __import__("json").loads(quality_payload)
+                quality_report = json.loads(quality_payload)
                 assert quality_report["live_identity_revalidation"]["A0A024R161"]["outcome"] == "verified"
                 crosswalk_payload = next(
                     payload for key, payload in _MemoryMinio.objects.items()
                     if "/crosswalk-" in key
                 )
                 crosswalk_rows = [
-                    __import__("json").loads(line)
+                    json.loads(line)
                     for line in crosswalk_payload.decode().splitlines()
                 ]
                 approved_row = next(
