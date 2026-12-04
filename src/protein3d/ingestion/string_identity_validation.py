@@ -13,11 +13,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from protein3d.ingestion.string_client import iter_ensembl_uniprot_aliases
+from protein3d.ingestion.string_identity import UniProtEnsemblEvidence
 from protein3d.ingestion.string_crawler import _cohort_snapshot
 from protein3d.ingestion.uniprot_live_evidence import (
     APPROVED_ENSEMBL_BY_ACCESSION,
@@ -41,7 +41,13 @@ class IdentityValidationSummary:
     report_path: str
 
 
-LiveRevalidator = Callable[..., tuple[dict[str, LiveEvidenceResult], dict[str, tuple[UniProtEnsemblEvidence, ...]]]]
+LiveRevalidator = Callable[
+    ...,
+    tuple[
+        dict[str, LiveEvidenceResult],
+        dict[str, tuple[UniProtEnsemblEvidence, ...]],
+    ],
+]
 
 
 def _read_only_cohort(
