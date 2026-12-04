@@ -85,9 +85,7 @@ def test_validation_reports_verified_go_and_never_queries_no_go(
         calls.append(accessions)
         return (
             {ACCESSION: _live_result()},
-            {
-                ACCESSION: (UniProtEnsemblEvidence(ACCESSION, ENSEMBL_ID, 9606, "UniProtKB"),)
-            },
+            {ACCESSION: (UniProtEnsemblEvidence(ACCESSION, ENSEMBL_ID, 9606, "UniProtKB"),)},
         )
 
     summary = validation.run_identity_validation(
