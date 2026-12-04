@@ -202,7 +202,9 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                 }
                 # The failed bytes remain quarantined in cache; explicitly remove them before
                 # the next controlled attempt rather than silently substituting another artifact.
-                (tmp_path / "data/cache/string/12.5/9606.protein.aliases.txt.gz").unlink()
+                (
+                    tmp_path / "data/cache/string/12.5/9606.protein.aliases.txt.gz"
+                ).unlink()
 
                 with pytest.raises(StringSourceError, match="simulated interruption"):
                     string_crawler.run_string_crawl(
@@ -216,7 +218,10 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                 failed_run = next(
                     item
                     for item in session.scalars(select(DatasetRun)).all()
-                    if item.parameters["expected_aliases_sha256"] == expected_aliases_sha256
+                    if (
+                        item.parameters["expected_aliases_sha256"]
+                        == expected_aliases_sha256
+                    )
                 )
                 assert failed_run.status == "failed"
                 checkpoints = failed_run.provenance["resource_checkpoints"]
@@ -281,7 +286,9 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                     if item.status == "completed"
                 )
                 completed_job = session.scalar(
-                    select(Job).where(Job.dataset_run_id == completed_run.dataset_run_id)
+                    select(Job).where(
+                        Job.dataset_run_id == completed_run.dataset_run_id
+                    )
                 )
                 assert completed_run is not None and completed_run.status == "completed"
                 assert (
