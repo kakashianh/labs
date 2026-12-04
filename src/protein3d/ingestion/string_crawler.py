@@ -54,7 +54,9 @@ ALIASES_CHECKSUM_POLICY = "sha256_required_before_upload_and_parse_v1"
 def _verify_aliases_checksum(path: Path, expected_sha256: str) -> str:
     """Verify the exact downloaded/restored aliases bytes against a required SHA-256 pin."""
     if not SHA256_PATTERN.fullmatch(expected_sha256):
-        raise ValueError("expected_aliases_sha256 must be 64 lowercase hexadecimal characters")
+        raise ValueError(
+            "expected_aliases_sha256 must be 64 lowercase hexadecimal characters"
+        )
     if not path.is_file():
         raise FileNotFoundError(f"STRING aliases artifact does not exist: {path}")
     actual_sha256 = verify_file_integrity(path).checksum
@@ -305,7 +307,9 @@ def run_string_crawl(
     if not 0 <= confidence_threshold <= 1000:
         raise ValueError("confidence_threshold must be within STRING native 0..1000 scale")
     if not SHA256_PATTERN.fullmatch(expected_aliases_sha256):
-        raise ValueError("expected_aliases_sha256 must be 64 lowercase hexadecimal characters")
+        raise ValueError(
+            "expected_aliases_sha256 must be 64 lowercase hexadecimal characters"
+        )
 
     cohort = _cohort_snapshot(session, taxon_id, sample_limit)
     cohort_digest = hashlib.sha256(
