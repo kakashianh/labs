@@ -234,7 +234,11 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
 
                 object_count = len(_MemoryMinio.objects)
                 second_summary = string_crawler.run_string_crawl(
-                    session, settings, manifest_path, sample_limit=None
+                    session,
+                    settings,
+                    manifest_path,
+                    sample_limit=None,
+                    expected_aliases_sha256=expected_aliases_sha256,
                 )
                 assert second_summary == summary
                 assert len(_MemoryMinio.objects) == object_count
