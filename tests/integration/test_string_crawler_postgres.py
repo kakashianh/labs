@@ -194,7 +194,12 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                 assert download_calls == {"aliases": 1}
                 mismatch_run = session.scalar(select(DatasetRun))
                 assert mismatch_run is not None and mismatch_run.status == "failed"
-                assert mismatch_run.parameters["aliases_artifact_sha256"] == "0" * 64
+                assert mismatch_run.parameters["expected_aliases_sha256"] == "0" * 64
+                assert mismatch_run.provenance["aliases_checksum_verification"] == {
+                    "status": "mismatch",
+                    "expected_sha256": "0" * 64,
+                    "actual_sha256": expected_aliases_sha256,
+                }
                 # The failed bytes remain quarantined in cache; explicitly remove them before
                 # the next controlled attempt rather than silently substituting another artifact.
                 (tmp_path / "data/cache/string/12.5/9606.protein.aliases.txt.gz").unlink()
@@ -280,13 +285,18 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                 )
                 assert completed_run is not None and completed_run.status == "completed"
                 assert (
-                    completed_run.parameters["aliases_artifact_sha256"]
+                    completed_run.parameters["expected_aliases_sha256"]
                     == expected_aliases_sha256
                 )
                 assert (
                     completed_run.parameters["aliases_checksum_policy"]
                     == string_crawler.ALIASES_CHECKSUM_POLICY
                 )
+                assert completed_run.provenance["aliases_checksum_verification"] == {
+                    "status": "verified",
+                    "expected_sha256": expected_aliases_sha256,
+                    "actual_sha256": expected_aliases_sha256,
+                }
                 assert completed_job is not None and completed_job.status == "succeeded"
                 assert all(
                     checkpoint["status"] == "completed"
