@@ -42,7 +42,10 @@ def test_live_exact_pair_is_verified_and_checksummed() -> None:
 def test_changed_ensembl_cross_reference_fails_closed() -> None:
     result, evidence = live.revalidate_accession(
         "A0A024R161",
-        transport=lambda _url, _timeout: (200, _payload("A0A024R161", ensembl_id="ENSP00000999999")),
+        transport=lambda _url, _timeout: (
+            200,
+            _payload("A0A024R161", ensembl_id="ENSP00000999999"),
+        ),
     )
     assert result.outcome == "identity_mismatch"
     assert evidence == ()
