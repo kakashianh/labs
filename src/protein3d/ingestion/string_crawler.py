@@ -290,6 +290,22 @@ def run_string_crawl(
     cohort_digest = hashlib.sha256(
         json.dumps(cohort, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
+    live_evidence_results, live_evidence_by_accession = revalidate_approved_accessions(
+        list(cohort),
+        timeout_seconds=settings.external_request_timeout_seconds,
+    )
+    live_evidence_fingerprint = {
+        accession: {
+            "outcome": result.outcome,
+            "http_status": result.http_status,
+            "response_sha256": result.response_sha256,
+            "primary_accession": result.primary_accession,
+            "taxon_id": result.taxon_id,
+            "observed_ensembl_ids": list(result.observed_ensembl_ids),
+            "error": result.error,
+        }
+        for accession, result in sorted(live_evidence_results.items())
+    }
     parameters: dict[str, Any] = {
         "taxon_id": taxon_id,
         "confidence_threshold": confidence_threshold,
@@ -299,6 +315,7 @@ def run_string_crawl(
         "network_type": "functional",
         "mapping_policy": "exact_uniprot_alias_plus_live_verified_ensembl_uniprot",
         "identity_evidence_policy": "uniprotkb_live_exact_xref_v1",
+        "live_evidence_fingerprint": live_evidence_fingerprint,
         "edge_scope": "induced_subgraph",
     }
     run, job, created = get_or_create_ingestion_run(
@@ -490,10 +507,6 @@ def run_string_crawl(
                 )
             links_download = download_results["protein.links.detailed"]
 
-            live_evidence_results, live_evidence_by_accession = revalidate_approved_accessions(
-                list(cohort),
-                timeout_seconds=timeout,
-            )
             accepted_aliases = list(iter_uniprot_aliases(aliases_path, taxon_id))
             for string_id, accession, source in iter_ensembl_uniprot_aliases(
                 aliases_path, taxon_id
