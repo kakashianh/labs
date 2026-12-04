@@ -157,3 +157,24 @@ def test_missing_alias_artifact_is_rejected(tmp_path: Path) -> None:
             expected_aliases_sha256="0" * 64,
             output_path=tmp_path / "report.jsonl",
         )
+
+
+def test_cli_requires_pinned_alias_checksum() -> None:
+    from protein3d.cli import build_parser
+
+    args = build_parser().parse_args(
+        [
+            "string-identity-validate",
+            "--aliases-file",
+            "data/cache/string/12.5/9606.protein.aliases.txt.gz",
+            "--expected-aliases-sha256",
+            "b" * 64,
+            "--output",
+            "data/reports/identity.jsonl",
+            "--sample-limit",
+            "10",
+        ]
+    )
+    assert args.command == "string-identity-validate"
+    assert args.expected_aliases_sha256 == "b" * 64
+    assert args.sample_limit == 10
