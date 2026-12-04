@@ -129,15 +129,19 @@ def revalidate_accession(
             if not isinstance(taxon, int) or isinstance(taxon, bool):
                 raise ValueError("UniProtKB response has invalid organism.taxonId")
             observed = _observed_ensembl_ids(payload)
+            expected_stable_id = normalize_ensembl_protein_id(expected)
+            exact_cross_reference = False
+            for observed_id in observed:
+                try:
+                    observed_stable_id = normalize_ensembl_protein_id(observed_id)
+                except ValueError:
+                    continue
+                if observed_stable_id == expected_stable_id:
+                    exact_cross_reference = True
+                    break
             outcome = (
                 "verified"
-                if primary == accession
-                and taxon == 9606
-                and any(
-                    normalize_ensembl_protein_id(item)
-                    == normalize_ensembl_protein_id(expected)
-                    for item in observed
-                )
+                if primary == accession and taxon == 9606 and exact_cross_reference
                 else "identity_mismatch"
             )
             result = LiveEvidenceResult(
