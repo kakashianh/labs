@@ -76,7 +76,12 @@ def test_validation_reports_verified_go_and_never_queries_no_go(
     )
     calls: list[list[str]] = []
 
-    def fake_live(accessions: list[str], *, timeout_seconds: float):
+    def fake_live(
+        accessions: list[str], *, timeout_seconds: float
+    ) -> tuple[
+        dict[str, LiveEvidenceResult],
+        dict[str, tuple[UniProtEnsemblEvidence, ...]],
+    ]:
         calls.append(accessions)
         return (
             {ACCESSION: _live_result()},
@@ -120,7 +125,9 @@ def test_checksum_mismatch_fails_before_cohort_or_network(
     cohort_calls: list[bool] = []
     network_calls: list[bool] = []
 
-    def fake_cohort_read(*args):
+    def fake_cohort_read(
+        *args: object,
+    ) -> tuple[dict[str, str], dict[str, str]]:
         cohort_calls.append(True)
         return (
             {ACCESSION: "11111111-1111-1111-1111-111111111111"},
@@ -129,7 +136,12 @@ def test_checksum_mismatch_fails_before_cohort_or_network(
 
     monkeypatch.setattr(validation, "_read_only_cohort", fake_cohort_read)
 
-    def fake_live(*args, **kwargs):
+    def fake_live(
+        *args: object, **kwargs: object
+    ) -> tuple[
+        dict[str, LiveEvidenceResult],
+        dict[str, tuple[UniProtEnsemblEvidence, ...]],
+    ]:
         network_calls.append(True)
         return {}, {}
 
