@@ -41,7 +41,7 @@ class IdentityValidationSummary:
     report_path: str
 
 
-LiveRevalidator = Callable[..., tuple[dict[str, LiveEvidenceResult], dict[str, tuple[Any, ...]]]]
+LiveRevalidator = Callable[..., tuple[dict[str, LiveEvidenceResult], dict[str, tuple[UniProtEnsemblEvidence, ...]]]]
 
 
 def _read_only_cohort(
