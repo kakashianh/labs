@@ -93,8 +93,8 @@ def revalidate_accession(
     """Fetch and validate one approved record; errors never yield usable evidence."""
     expected = APPROVED_ENSEMBL_BY_ACCESSION.get(accession)
     url = UNIPROTKB_RECORD_URL.format(accession=accession)
-    retrieved_at = datetime.now(UTC).isoformat()
     if expected is None:
+        retrieved_at = datetime.now(UTC).isoformat()
         return (
             LiveEvidenceResult(
                 accession, "not_approved", url, retrieved_at, None, None, None, None, (), None
@@ -106,10 +106,13 @@ def revalidate_accession(
 
     last_error: str | None = None
     last_http_status: int | None = None
+    last_response_sha256: str | None = None
     for attempt in range(max_attempts):
         try:
             status, raw = transport(url, timeout_seconds)
             checksum = hashlib.sha256(raw).hexdigest()
+            last_http_status = status
+            last_response_sha256 = checksum
             if status != 200:
                 raise RuntimeError(f"UniProtKB returned HTTP {status}")
             try:
@@ -138,8 +141,8 @@ def revalidate_accession(
                 else "identity_mismatch"
             )
             result = LiveEvidenceResult(
-                accession, outcome, url, retrieved_at, status, checksum, primary, taxon,
-                observed, None
+                accession, outcome, url, datetime.now(UTC).isoformat(), status, checksum,
+                primary, taxon, observed, None
             )
             if outcome != "verified":
                 return result, ()
@@ -152,6 +155,12 @@ def revalidate_accession(
             last_error = f"{type(exc).__name__}: {exc}"
             if isinstance(exc, HTTPError):
                 last_http_status = exc.code
+                try:
+                    error_body = exc.read()
+                    if error_body:
+                        last_response_sha256 = hashlib.sha256(error_body).hexdigest()
+                except OSError:
+                    pass
             if attempt + 1 < max_attempts:
                 retry_after = 0.0
                 if isinstance(exc, HTTPError) and exc.headers is not None:
@@ -169,7 +178,8 @@ def revalidate_accession(
                 sleep(min(max(retry_after, 2**attempt), 30))
     return (
         LiveEvidenceResult(
-            accession, "request_failed", url, retrieved_at, last_http_status, None, None, None, (),
+            accession, "request_failed", url, datetime.now(UTC).isoformat(), last_http_status,
+            last_response_sha256, None, None, (),
             last_error or "UniProtKB request failed"
         ),
         (),
