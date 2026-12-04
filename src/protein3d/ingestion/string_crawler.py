@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 import uuid
 from collections import Counter
@@ -46,6 +47,23 @@ DATASET_NAME = "string_human_ppi"
 DATASET_TYPE = "ppi_source_ingestion"
 JOB_TYPE = "string_bulk_ingestion"
 SCHEMA_VERSION = "string-ppi-1.0"
+SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+ALIASES_CHECKSUM_POLICY = "sha256_required_before_upload_and_parse_v1"
+
+
+def _verify_aliases_checksum(path: Path, expected_sha256: str) -> str:
+    """Verify the exact downloaded/restored aliases bytes against a required SHA-256 pin."""
+    if not SHA256_PATTERN.fullmatch(expected_sha256):
+        raise ValueError("expected_aliases_sha256 must be 64 lowercase hexadecimal characters")
+    if not path.is_file():
+        raise FileNotFoundError(f"STRING aliases artifact does not exist: {path}")
+    actual_sha256 = verify_file_integrity(path).checksum
+    if actual_sha256 != expected_sha256:
+        raise ValueError(
+            "STRING aliases SHA-256 mismatch: "
+            f"expected={expected_sha256}, actual={actual_sha256}"
+        )
+    return actual_sha256
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,6 +293,7 @@ def run_string_crawl(
     taxon_id: int = STRING_TAXON_ID,
     confidence_threshold: int = 700,
     sample_limit: int | None = None,
+    expected_aliases_sha256: str,
     timeout_seconds: float | None = None,
     max_retries: int | None = None,
 ) -> StringCrawlSummary:
@@ -285,6 +304,8 @@ def run_string_crawl(
         raise ValueError("This PP-14 implementation is scoped to human taxonomy 9606")
     if not 0 <= confidence_threshold <= 1000:
         raise ValueError("confidence_threshold must be within STRING native 0..1000 scale")
+    if not SHA256_PATTERN.fullmatch(expected_aliases_sha256):
+        raise ValueError("expected_aliases_sha256 must be 64 lowercase hexadecimal characters")
 
     cohort = _cohort_snapshot(session, taxon_id, sample_limit)
     cohort_digest = hashlib.sha256(
@@ -311,6 +332,8 @@ def run_string_crawl(
         "confidence_threshold": confidence_threshold,
         "cohort_size": len(cohort),
         "cohort_snapshot_sha256": cohort_digest,
+        "aliases_artifact_sha256": expected_aliases_sha256,
+        "aliases_checksum_policy": ALIASES_CHECKSUM_POLICY,
         "resources": ["protein.aliases", "protein.links.detailed"],
         "network_type": "functional",
         "mapping_policy": "exact_uniprot_alias_plus_live_verified_ensembl_uniprot",
@@ -434,6 +457,11 @@ def run_string_crawl(
                     )
                 download_results[resource] = result
 
+                # Fail closed before the alias artifact is uploaded or parsed. This applies
+                # equally to fresh downloads, local cache hits, and MinIO checkpoint restores.
+                if resource == "protein.aliases":
+                    _verify_aliases_checksum(result.path, expected_aliases_sha256)
+
                 if (
                     checkpoint.get("status") == "completed"
                     and checkpoint.get("checksum") == result.sha256
@@ -507,6 +535,11 @@ def run_string_crawl(
                 )
             links_download = download_results["protein.links.detailed"]
 
+            # Recheck the parser input after checkpoint/download handling to detect local
+            # cache mutation between artifact verification and alias parsing.
+            actual_aliases_sha256 = _verify_aliases_checksum(
+                aliases_path, expected_aliases_sha256
+            )
             accepted_aliases = list(iter_uniprot_aliases(aliases_path, taxon_id))
             for string_id, accession, source in iter_ensembl_uniprot_aliases(
                 aliases_path, taxon_id
@@ -671,6 +704,7 @@ def run_string_crawl(
                     for band in ("0_399", "400_699", "700_899", "900_1000")
                 },
                 "cohort_snapshot_sha256": cohort_digest,
+                "aliases_artifact_sha256": actual_aliases_sha256,
                 "raw_source_files": raw_objects,
                 "retrieved_at": retrieved_at,
                 "known_limitations": [
