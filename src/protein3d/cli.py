@@ -114,6 +114,23 @@ def build_parser() -> argparse.ArgumentParser:
     )
     go.add_argument("--sample-limit", type=int, default=None)
 
+    identity_validate = commands.add_parser(
+        "string-identity-validate",
+        help="validate approved STRING Ensembl aliases without running PPI ingestion",
+    )
+    identity_validate.add_argument("--sample-limit", type=int, default=None)
+    identity_validate.add_argument(
+        "--aliases-file", type=Path, required=True, help="existing STRING 12.5 human aliases gzip"
+    )
+    identity_validate.add_argument(
+        "--expected-aliases-sha256",
+        required=True,
+        help="required SHA-256 pin for the supplied aliases artifact",
+    )
+    identity_validate.add_argument(
+        "--output", type=Path, required=True, help="local JSONL evidence report path"
+    )
+
     crawl.add_argument(
         "--manifest",
         type=Path,
@@ -145,6 +162,13 @@ def main() -> int:
         )
     if args.command == "uniprot-go":
         return _run_uniprot_go(args.sample_limit)
+    if args.command == "string-identity-validate":
+        return _run_string_identity_validate(
+            args.aliases_file,
+            args.expected_aliases_sha256,
+            args.output,
+            args.sample_limit,
+        )
     return 0
 
 
@@ -384,6 +408,40 @@ def _run_uniprot_go(sample_limit: int | None) -> int:
             f"source_version={summary.source_version}"
         )
         return 1 if summary.proteins_failed else 0
+    finally:
+        engine.dispose()
+
+
+def _run_string_identity_validate(
+    aliases_file: Path,
+    expected_aliases_sha256: str,
+    output_path: Path,
+    sample_limit: int | None,
+) -> int:
+    from protein3d.ingestion.string_identity_validation import run_identity_validation
+    from protein3d.metadata.database import build_engine
+
+    settings = get_settings()
+    engine = build_engine(settings)
+    try:
+        summary = run_identity_validation(
+            engine,
+            aliases_file=aliases_file,
+            expected_aliases_sha256=expected_aliases_sha256,
+            output_path=output_path,
+            sample_limit=sample_limit,
+            timeout_seconds=settings.external_request_timeout_seconds,
+        )
+        print(
+            "STRING identity validation finished: "
+            f"cohort={summary.cohort_size}, verified={summary.verified}, "
+            f"failed={summary.failed}, not_approved={summary.not_approved}, "
+            f"aliases_sha256={summary.aliases_sha256}, report={summary.report_path}"
+        )
+        return 0 if summary.failed == 0 else 2
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"STRING identity validation failed: {type(exc).__name__}: {exc}")
+        return 3
     finally:
         engine.dispose()
 

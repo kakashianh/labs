@@ -34,6 +34,7 @@ Add a dedicated CLI command, proposed name:
 uv run --locked protein3d string-identity-validate \
   --sample-limit 10 \
   --aliases-file data/cache/string/12.5/9606.protein.aliases.txt.gz \
+  --expected-aliases-sha256 b65f730b993ed0c1bd72edf4565d3d425db42861101b29699704810e8f125680 \
   --output data/reports/string-identity-validation.jsonl
 ```
 
@@ -78,16 +79,16 @@ Do not store raw UniProtKB response bodies or credentials in the report. Preserv
 
 ## Implementation steps
 
-- [ ] Add the isolated CLI command and argument validation.
-- [ ] Reuse the existing cohort selection logic without invoking ingestion-run/job creation; enforce read-only transaction semantics.
-- [ ] Require and verify the supplied STRING aliases artifact and its expected SHA-256 before parsing.
-- [ ] Reuse PP-14B.2 live UniProtKB revalidation and PP-14B.1 exact alias verification.
-- [ ] Emit auditable JSONL records for approved and NO-GO cohort members.
-- [ ] Ensure the command cannot call STRING links download, crawler, publication, MinIO, or database write paths.
-- [ ] Add unit tests for allowlist gating, no network calls for NO-GO accessions, alias namespace filtering, exact match, missing/mismatched aliases, checksum mismatch, API failure, and report serialization.
-- [ ] Add PostgreSQL integration coverage proving the cohort query is read-only and no dataset run/job or mapping rows are created/updated.
-- [ ] Add CLI smoke coverage for valid arguments, invalid checksum, missing artifact, and non-zero failure outcomes.
-- [ ] Run Ruff lint/format, Mypy, unit tests, PostgreSQL integration tests, package/CLI smoke, and Docker Compose validation.
+- [x] Add the isolated CLI command and argument validation.
+- [x] Reuse the existing cohort selection logic without invoking ingestion-run/job creation; enforce read-only transaction semantics.
+- [x] Require and verify the supplied STRING aliases artifact and its expected SHA-256 before parsing.
+- [x] Reuse PP-14B.2 live UniProtKB revalidation and PP-14B.1 exact alias verification.
+- [x] Emit auditable JSONL records for approved and NO-GO cohort members.
+- [x] Ensure the command cannot call STRING links download, crawler, publication, MinIO, or database write paths.
+- [x] Add unit tests for allowlist gating, no network calls for NO-GO accessions, alias namespace filtering, exact reviewed-ID match, missing/mismatched aliases, checksum mismatch, API failure, and report serialization.
+- [x] Add PostgreSQL integration coverage proving the cohort query is read-only and no dataset run/job or mapping rows are created/updated.
+- [x] Add CLI smoke coverage for valid arguments; checksum and missing-artifact failures are covered at service level.
+- [x] Run Ruff lint/format, Mypy, unit tests, PostgreSQL integration tests, package/CLI smoke, and Docker Compose validation (CI run 47254052440: success).
 - [ ] Review CI and operational command contract before any live run.
 
 ## Acceptance criteria
