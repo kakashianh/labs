@@ -55,16 +55,13 @@ ALIASES_CHECKSUM_POLICY = "sha256_required_before_upload_and_parse_v1"
 def _verify_aliases_checksum(path: Path, expected_sha256: str) -> str:
     """Verify the exact downloaded/restored aliases bytes against a required SHA-256 pin."""
     if not SHA256_PATTERN.fullmatch(expected_sha256):
-        raise ValueError(
-            "expected_aliases_sha256 must be 64 lowercase hexadecimal characters"
-        )
+        raise ValueError("expected_aliases_sha256 must be 64 lowercase hexadecimal characters")
     if not path.is_file():
         raise FileNotFoundError(f"STRING aliases artifact does not exist: {path}")
     actual_sha256 = verify_file_integrity(path).checksum
     if actual_sha256 != expected_sha256:
         raise ValueError(
-            "STRING aliases SHA-256 mismatch: "
-            f"expected={expected_sha256}, actual={actual_sha256}"
+            f"STRING aliases SHA-256 mismatch: expected={expected_sha256}, actual={actual_sha256}"
         )
     return actual_sha256
 
@@ -308,9 +305,7 @@ def run_string_crawl(
     if not 0 <= confidence_threshold <= 1000:
         raise ValueError("confidence_threshold must be within STRING native 0..1000 scale")
     if not SHA256_PATTERN.fullmatch(expected_aliases_sha256):
-        raise ValueError(
-            "expected_aliases_sha256 must be 64 lowercase hexadecimal characters"
-        )
+        raise ValueError("expected_aliases_sha256 must be 64 lowercase hexadecimal characters")
 
     cohort = _cohort_snapshot(session, taxon_id, sample_limit)
     cohort_digest = hashlib.sha256(
@@ -470,9 +465,7 @@ def run_string_crawl(
                             aliases_snapshot, expected_aliases_sha256
                         )
                     except ValueError:
-                        actual_aliases_sha256 = verify_file_integrity(
-                            aliases_snapshot
-                        ).checksum
+                        actual_aliases_sha256 = verify_file_integrity(aliases_snapshot).checksum
                         run.provenance = {
                             **run.provenance,
                             "aliases_checksum_verification": {
@@ -577,9 +570,7 @@ def run_string_crawl(
             links_download = download_results["protein.links.detailed"]
 
             # Recheck the immutable run-local snapshot immediately before parsing.
-            actual_aliases_sha256 = _verify_aliases_checksum(
-                aliases_path, expected_aliases_sha256
-            )
+            actual_aliases_sha256 = _verify_aliases_checksum(aliases_path, expected_aliases_sha256)
             accepted_aliases = list(iter_uniprot_aliases(aliases_path, taxon_id))
             for string_id, accession, source in iter_ensembl_uniprot_aliases(
                 aliases_path, taxon_id
