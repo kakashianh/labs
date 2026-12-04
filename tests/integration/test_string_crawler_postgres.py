@@ -75,7 +75,7 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
     _write_gzip(
         aliases_source,
         "#string_protein_id\talias\tsource\n"
-        "9606.ENSP00000363412\tA0A024R161\tUniProt_AC\n"
+        "9606.ENSP00000363412\tA0A024R161\tEnsembl_UniProt\n"
         "9606.ENSP0002\tQ12345\tUniProt_AC\n",
     )
     _write_gzip(
