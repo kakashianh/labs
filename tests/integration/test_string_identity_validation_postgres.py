@@ -52,9 +52,7 @@ def test_identity_validation_uses_read_only_cohort_and_creates_no_ingestion_rows
             observed_ensembl_ids=(ensembl_id,),
             error=None,
         )
-        evidence = (
-            UniProtEnsemblEvidence(accession, ensembl_id, 9606, "UniProtKB"),
-        )
+        evidence = (UniProtEnsemblEvidence(accession, ensembl_id, 9606, "UniProtKB"),)
         return {accession: result}, {accession: evidence}
 
     with PostgresContainer("postgres:17.6-alpine", driver="psycopg") as postgres:
@@ -100,9 +98,10 @@ def test_identity_validation_uses_read_only_cohort_and_creates_no_ingestion_rows
             assert summary.failed == 0
 
             with Session(engine) as session:
-                assert session.scalar(
-                    select(func.count()).select_from(ProteinIdMapping)
-                ) == before_mappings
+                assert (
+                    session.scalar(select(func.count()).select_from(ProteinIdMapping))
+                    == before_mappings
+                )
                 assert session.scalar(select(func.count()).select_from(DatasetRun)) == before_runs
                 assert session.scalar(select(func.count()).select_from(Job)) == before_jobs
         finally:
