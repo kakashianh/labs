@@ -54,8 +54,10 @@ def test_validation_reports_verified_go_and_never_queries_no_go(
         validation,
         "_read_only_cohort",
         lambda engine, sample_limit: (
-            {ACCESSION: "11111111-1111-1111-1111-111111111111",
-             "A0A024QZ33": "22222222-2222-2222-2222-222222222222"},
+            {
+                ACCESSION: "11111111-1111-1111-1111-111111111111",
+                "A0A024QZ33": "22222222-2222-2222-2222-222222222222",
+            },
             {
                 "11111111-1111-1111-1111-111111111111": ACCESSION,
                 "22222222-2222-2222-2222-222222222222": "A0A024QZ33",
@@ -117,6 +119,7 @@ def test_checksum_mismatch_fails_before_cohort_or_network(
     _write_aliases(aliases_file)
     cohort_calls: list[bool] = []
     network_calls: list[bool] = []
+
     def fake_cohort_read(*args):
         cohort_calls.append(True)
         return (
