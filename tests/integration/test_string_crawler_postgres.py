@@ -195,6 +195,9 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                 mismatch_run = session.scalar(select(DatasetRun))
                 assert mismatch_run is not None and mismatch_run.status == "failed"
                 assert mismatch_run.parameters["aliases_artifact_sha256"] == "0" * 64
+                # The failed bytes remain quarantined in cache; explicitly remove them before
+                # the next controlled attempt rather than silently substituting another artifact.
+                (tmp_path / "data/cache/string/12.5/9606.protein.aliases.txt.gz").unlink()
 
                 with pytest.raises(StringSourceError, match="simulated interruption"):
                     string_crawler.run_string_crawl(
