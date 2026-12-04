@@ -30,7 +30,13 @@ from protein3d.ingestion.string_client import (
     canonical_edge_key,
     download_file,
     iter_detailed_interactions,
+    iter_ensembl_uniprot_aliases,
     iter_uniprot_aliases,
+)
+from protein3d.ingestion.uniprot_live_evidence import (
+    APPROVED_ENSEMBL_BY_ACCESSION,
+    revalidate_approved_accessions,
+    verified_string_alias,
 )
 from protein3d.metadata.models import Artifact, DatasetRun, Job, Protein, ProteinIdMapping
 from protein3d.metadata.storage import S3ArtifactStorage
@@ -284,6 +290,22 @@ def run_string_crawl(
     cohort_digest = hashlib.sha256(
         json.dumps(cohort, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
+    live_evidence_results, live_evidence_by_accession = revalidate_approved_accessions(
+        list(cohort),
+        timeout_seconds=settings.external_request_timeout_seconds,
+    )
+    live_evidence_fingerprint = {
+        accession: {
+            "outcome": result.outcome,
+            "http_status": result.http_status,
+            "response_sha256": result.response_sha256,
+            "primary_accession": result.primary_accession,
+            "taxon_id": result.taxon_id,
+            "observed_ensembl_ids": list(result.observed_ensembl_ids),
+            "error": result.error,
+        }
+        for accession, result in sorted(live_evidence_results.items())
+    }
     parameters: dict[str, Any] = {
         "taxon_id": taxon_id,
         "confidence_threshold": confidence_threshold,
@@ -291,7 +313,9 @@ def run_string_crawl(
         "cohort_snapshot_sha256": cohort_digest,
         "resources": ["protein.aliases", "protein.links.detailed"],
         "network_type": "functional",
-        "mapping_policy": "exact_uniprot_alias_unique_one_to_one",
+        "mapping_policy": "exact_uniprot_alias_plus_live_verified_ensembl_uniprot",
+        "identity_evidence_policy": "uniprotkb_live_exact_xref_v1",
+        "live_evidence_fingerprint": live_evidence_fingerprint,
         "edge_scope": "induced_subgraph",
     }
     run, job, created = get_or_create_ingestion_run(
@@ -483,8 +507,26 @@ def run_string_crawl(
                 )
             links_download = download_results["protein.links.detailed"]
 
+            accepted_aliases = list(iter_uniprot_aliases(aliases_path, taxon_id))
+            for string_id, accession, source in iter_ensembl_uniprot_aliases(
+                aliases_path, taxon_id
+            ):
+                evidence = live_evidence_by_accession.get(accession, ())
+                if (
+                    accession in APPROVED_ENSEMBL_BY_ACCESSION
+                    and accession in cohort
+                    and verified_string_alias(
+                        string_id=string_id,
+                        alias=accession,
+                        source=source,
+                        taxon_id=taxon_id,
+                        accession=accession,
+                        evidence=evidence,
+                    )
+                ):
+                    accepted_aliases.append((string_id, accession, source))
             crosswalk_rows, string_to_protein, mapping_counts = build_crosswalk(
-                cohort, iter_uniprot_aliases(aliases_path, taxon_id)
+                cohort, iter(accepted_aliases)
             )
             accession_by_string = {
                 string_id: str(row["uniprot_accession"])
@@ -619,6 +661,10 @@ def run_string_crawl(
                 "cohort_size": len(cohort),
                 "mapping": mapping_counts,
                 "mapping_coverage": mapping_counts["mapped"] / len(cohort),
+                "live_identity_revalidation": {
+                    accession: result.to_dict()
+                    for accession, result in sorted(live_evidence_results.items())
+                },
                 "counts": dict(edge_counts),
                 "confidence_bands": {
                     band: confidence_bands[band]

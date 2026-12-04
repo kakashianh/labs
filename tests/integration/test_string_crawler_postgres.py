@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import json
 import shutil
 import uuid
 from collections import Counter
@@ -17,6 +18,8 @@ from protein3d.config import Settings
 from protein3d.ingestion import string_crawler
 from protein3d.ingestion.raw_zone import verify_file_integrity
 from protein3d.ingestion.string_client import DownloadResult, StringSourceError
+from protein3d.ingestion.string_identity import UniProtEnsemblEvidence
+from protein3d.ingestion.uniprot_live_evidence import LiveEvidenceResult
 from protein3d.metadata.models import Artifact, Base, DatasetRun, Job, Protein, ProteinIdMapping
 
 
@@ -72,14 +75,14 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
     _write_gzip(
         aliases_source,
         "#string_protein_id\talias\tsource\n"
-        "9606.ENSP0001\tP12345\tUniProt_AC\n"
+        "9606.ENSP00000363412\tA0A024R161\tEnsembl_UniProt\n"
         "9606.ENSP0002\tQ12345\tUniProt_AC\n",
     )
     _write_gzip(
         links_source,
         "#protein1\tprotein2\tneighborhood\tfusion\tcooccurence\tcoexpression\texperimental\tdatabase\ttextmining\tcombined_score\n"
-        "9606.ENSP0001\t9606.ENSP0002\t1\t2\t3\t4\t5\t6\t7\t850\n"
-        "9606.ENSP0001\t9606.ENSP9999\t1\t2\t3\t4\t5\t6\t7\t900\n",
+        "9606.ENSP00000363412\t9606.ENSP0002\t1\t2\t3\t4\t5\t6\t7\t850\n"
+        "9606.ENSP00000363412\t9606.ENSP9999\t1\t2\t3\t4\t5\t6\t7\t900\n",
     )
 
     download_calls: Counter[str] = Counter()
@@ -105,8 +108,29 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
         integrity = verify_file_integrity(destination)
         return DownloadResult(destination, url, integrity.size_bytes, integrity.checksum, 1)
 
+    def fake_live_revalidation(
+        accessions: list[str], *, timeout_seconds: float
+    ) -> tuple[dict[str, LiveEvidenceResult], dict[str, tuple[UniProtEnsemblEvidence, ...]]]:
+        assert "A0A024R161" in accessions
+        assert timeout_seconds > 0
+        result = LiveEvidenceResult(
+            accession="A0A024R161",
+            outcome="verified",
+            source_url="https://rest.uniprot.org/uniprotkb/A0A024R161.json",
+            retrieved_at="2026-12-04T00:00:00+00:00",
+            http_status=200,
+            response_sha256="a" * 64,
+            primary_accession="A0A024R161",
+            taxon_id=9606,
+            observed_ensembl_ids=("ENSP00000363412",),
+            error=None,
+        )
+        evidence = (UniProtEnsemblEvidence("A0A024R161", "ENSP00000363412", 9606, "UniProtKB"),)
+        return {"A0A024R161": result}, {"A0A024R161": evidence}
+
     monkeypatch.setattr(string_crawler, "MinioObjectStore", _MemoryMinio)
     monkeypatch.setattr(string_crawler, "download_file", fake_download)
+    monkeypatch.setattr(string_crawler, "revalidate_approved_accessions", fake_live_revalidation)
     _MemoryMinio.objects = {}
 
     with PostgresContainer("postgres:17.6-alpine", driver="psycopg") as postgres:
@@ -121,7 +145,7 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                         [
                             Protein(
                                 protein_id=protein_a,
-                                canonical_accession="P12345",
+                                canonical_accession="A0A024R161",
                                 organism_id="9606",
                                 provenance={},
                             ),
@@ -139,7 +163,7 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                             ProteinIdMapping(
                                 protein_id=protein_a,
                                 source="uniprot",
-                                source_id="P12345",
+                                source_id="A0A024R161",
                                 source_version="2026_05",
                                 mapping_status="resolved",
                             ),
@@ -177,6 +201,27 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                 assert download_calls == {"aliases": 1, "links": 2}
                 assert summary.validated_dataset_uri is not None
                 assert summary.manifest_uri.endswith(".jsonl")
+                quality_payload = next(
+                    payload
+                    for key, payload in _MemoryMinio.objects.items()
+                    if "/quality-report-" in key
+                )
+                quality_report = json.loads(quality_payload)
+                assert (
+                    quality_report["live_identity_revalidation"]["A0A024R161"]["outcome"]
+                    == "verified"
+                )
+                crosswalk_payload = next(
+                    payload for key, payload in _MemoryMinio.objects.items() if "/crosswalk-" in key
+                )
+                crosswalk_rows = [
+                    json.loads(line) for line in crosswalk_payload.decode().splitlines()
+                ]
+                approved_row = next(
+                    row for row in crosswalk_rows if row["uniprot_accession"] == "A0A024R161"
+                )
+                assert approved_row["mapping_status"] == "mapped"
+                assert approved_row["alias_sources"]["9606.ENSP00000363412"] == ["Ensembl_UniProt"]
 
                 object_count = len(_MemoryMinio.objects)
                 second_summary = string_crawler.run_string_crawl(

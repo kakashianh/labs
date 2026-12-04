@@ -197,6 +197,26 @@ def iter_uniprot_aliases(
         yield string_id, alias.strip(), source.strip()
 
 
+def iter_ensembl_uniprot_aliases(
+    path: Path, taxon_id: int = STRING_TAXON_ID
+) -> Iterator[tuple[str, str, str]]:
+    """Yield only exact Ensembl_UniProt alias rows for independent live verification."""
+    for fields in _iter_tsv(path):
+        if len(fields) == 4:
+            row_taxon, protein_id, alias, source = fields
+            if row_taxon != str(taxon_id):
+                continue
+            string_id = f"{row_taxon}.{protein_id}"
+        elif len(fields) == 3:
+            string_id, alias, source = fields
+            if not string_id.startswith(f"{taxon_id}."):
+                continue
+        else:
+            raise StringSourceError(f"Unexpected STRING aliases column count: {len(fields)}")
+        if alias and source.strip().casefold() == "ensembl_uniprot":
+            yield string_id, alias.strip(), source.strip()
+
+
 def build_crosswalk(
     cohort: Mapping[str, str],
     aliases: Iterator[tuple[str, str, str]],
