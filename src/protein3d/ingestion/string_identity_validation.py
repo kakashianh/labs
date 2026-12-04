@@ -172,6 +172,9 @@ def run_identity_validation(
             "protein_uuid": protein_uuid,
             "policy_decision": "GO" if expected_ensembl else "NO_GO",
             "expected_ensembl_id": expected_ensembl,
+            "policy_note": (
+                "one_to_many_uniprot_ensembl_xref_caveat" if accession == "A0A024R0Y4" else None
+            ),
             "aliases_artifact": {
                 "path": str(aliases_file),
                 "size_bytes": len(raw_aliases),
