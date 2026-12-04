@@ -159,8 +159,7 @@ def revalidate_accession(
             if outcome != "verified":
                 return result, ()
             evidence = tuple(
-                UniProtEnsemblEvidence(accession, item, taxon, "UniProtKB")
-                for item in observed
+                UniProtEnsemblEvidence(accession, item, taxon, "UniProtKB") for item in observed
             )
             return result, evidence
         except (HTTPError, URLError, TimeoutError, OSError, RuntimeError, ValueError) as exc:
@@ -182,9 +181,7 @@ def revalidate_accession(
                     except ValueError:
                         try:
                             retry_date = parsedate_to_datetime(raw_retry_after)
-                            retry_after = max(
-                                0.0, (retry_date - datetime.now(UTC)).total_seconds()
-                            )
+                            retry_after = max(0.0, (retry_date - datetime.now(UTC)).total_seconds())
                         except (TypeError, ValueError, OverflowError):
                             retry_after = 0.0
                 sleep(min(max(retry_after, 2**attempt), 30))
