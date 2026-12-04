@@ -7,6 +7,7 @@ import json
 import time
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Callable
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -104,6 +105,7 @@ def revalidate_accession(
         raise ValueError("timeout_seconds and max_attempts must be positive")
 
     last_error: str | None = None
+    last_http_status: int | None = None
     for attempt in range(max_attempts):
         try:
             status, raw = transport(url, timeout_seconds)
@@ -148,11 +150,26 @@ def revalidate_accession(
             return result, evidence
         except (HTTPError, URLError, TimeoutError, OSError, RuntimeError, ValueError) as exc:
             last_error = f"{type(exc).__name__}: {exc}"
+            if isinstance(exc, HTTPError):
+                last_http_status = exc.code
             if attempt + 1 < max_attempts:
-                sleep(min(2**attempt, 8))
+                retry_after = 0.0
+                if isinstance(exc, HTTPError) and exc.headers is not None:
+                    raw_retry_after = exc.headers.get("Retry-After", "")
+                    try:
+                        retry_after = float(raw_retry_after)
+                    except ValueError:
+                        try:
+                            retry_date = parsedate_to_datetime(raw_retry_after)
+                            retry_after = max(
+                                0.0, (retry_date - datetime.now(UTC)).total_seconds()
+                            )
+                        except (TypeError, ValueError, OverflowError):
+                            retry_after = 0.0
+                sleep(min(max(retry_after, 2**attempt), 30))
     return (
         LiveEvidenceResult(
-            accession, "request_failed", url, retrieved_at, None, None, None, None, (),
+            accession, "request_failed", url, retrieved_at, last_http_status, None, None, None, (),
             last_error or "UniProtKB request failed"
         ),
         (),
