@@ -16,10 +16,10 @@ from testcontainers.postgres import PostgresContainer  # type: ignore[import-unt
 
 from protein3d.config import Settings
 from protein3d.ingestion import string_crawler
-from protein3d.ingestion.uniprot_live_evidence import LiveEvidenceResult
-from protein3d.ingestion.string_identity import UniProtEnsemblEvidence
 from protein3d.ingestion.raw_zone import verify_file_integrity
 from protein3d.ingestion.string_client import DownloadResult, StringSourceError
+from protein3d.ingestion.string_identity import UniProtEnsemblEvidence
+from protein3d.ingestion.uniprot_live_evidence import LiveEvidenceResult
 from protein3d.metadata.models import Artifact, Base, DatasetRun, Job, Protein, ProteinIdMapping
 
 
@@ -210,7 +210,10 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                     if "/quality-report-" in key
                 )
                 quality_report = json.loads(quality_payload)
-                assert quality_report["live_identity_revalidation"]["A0A024R161"]["outcome"] == "verified"
+                assert (
+                    quality_report["live_identity_revalidation"]["A0A024R161"]["outcome"]
+                    == "verified"
+                )
                 crosswalk_payload = next(
                     payload for key, payload in _MemoryMinio.objects.items()
                     if "/crosswalk-" in key
