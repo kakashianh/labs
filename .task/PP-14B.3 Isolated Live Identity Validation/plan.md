@@ -85,7 +85,7 @@ Do not store raw UniProtKB response bodies or credentials in the report. Preserv
 - [x] Reuse PP-14B.2 live UniProtKB revalidation and PP-14B.1 exact alias verification.
 - [x] Emit auditable JSONL records for approved and NO-GO cohort members.
 - [x] Ensure the command cannot call STRING links download, crawler, publication, MinIO, or database write paths.
-- [ ] Add unit tests for allowlist gating, no network calls for NO-GO accessions, alias namespace filtering, exact match, missing/mismatched aliases, checksum mismatch, API failure, and report serialization.
+- [x] Add unit tests for allowlist gating, no network calls for NO-GO accessions, alias namespace filtering, exact reviewed-ID match, missing/mismatched aliases, checksum mismatch, API failure, and report serialization.
 - [x] Add PostgreSQL integration coverage proving the cohort query is read-only and no dataset run/job or mapping rows are created/updated.
 - [x] Add CLI smoke coverage for valid arguments; checksum and missing-artifact failures are covered at service level.
 - [x] Run Ruff lint/format, Mypy, unit tests, PostgreSQL integration tests, package/CLI smoke, and Docker Compose validation (CI run 47253751517: success).
