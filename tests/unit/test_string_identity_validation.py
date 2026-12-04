@@ -121,9 +121,7 @@ def test_checksum_mismatch_fails_before_cohort_or_network(
     cohort_calls: list[bool] = []
     network_calls: list[bool] = []
 
-    def fake_cohort_read(
-        *args: object,
-    ) -> tuple[dict[str, str], dict[str, str]]:
+    def fake_cohort_read(*args: object) -> tuple[dict[str, str], dict[str, str]]:
         cohort_calls.append(True)
         return (
             {ACCESSION: "11111111-1111-1111-1111-111111111111"},
