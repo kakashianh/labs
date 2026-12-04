@@ -180,6 +180,22 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
 
                 settings = Settings()
                 manifest_path = tmp_path / "manifests" / "string-run.jsonl"
+
+                # A changed alias artifact must fail before upload or links download.
+                with pytest.raises(ValueError, match="SHA-256 mismatch"):
+                    string_crawler.run_string_crawl(
+                        session,
+                        settings,
+                        manifest_path,
+                        sample_limit=None,
+                        expected_aliases_sha256="0" * 64,
+                    )
+                assert _MemoryMinio.objects == {}
+                assert download_calls == {"aliases": 1}
+                mismatch_run = session.scalar(select(DatasetRun))
+                assert mismatch_run is not None and mismatch_run.status == "failed"
+                assert mismatch_run.parameters["aliases_artifact_sha256"] == "0" * 64
+
                 with pytest.raises(StringSourceError, match="simulated interruption"):
                     string_crawler.run_string_crawl(
                         session,
@@ -189,8 +205,12 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                         expected_aliases_sha256=expected_aliases_sha256,
                     )
 
-                failed_run = session.scalar(select(DatasetRun))
-                assert failed_run is not None and failed_run.status == "failed"
+                failed_run = next(
+                    item
+                    for item in session.scalars(select(DatasetRun)).all()
+                    if item.parameters["aliases_artifact_sha256"] == expected_aliases_sha256
+                )
+                assert failed_run.status == "failed"
                 checkpoints = failed_run.provenance["resource_checkpoints"]
                 assert checkpoints["protein.aliases"]["status"] == "completed"
                 assert "protein.links.detailed" not in checkpoints
@@ -207,7 +227,7 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                 assert summary.mapped_proteins == 2
                 assert summary.accepted_interactions == 1
                 assert summary.out_of_cohort == 1
-                assert download_calls == {"aliases": 1, "links": 2}
+                assert download_calls == {"aliases": 2, "links": 2}
                 assert summary.validated_dataset_uri is not None
                 assert summary.manifest_uri.endswith(".jsonl")
                 quality_payload = next(
@@ -242,13 +262,19 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                 )
                 assert second_summary == summary
                 assert len(_MemoryMinio.objects) == object_count
-                assert download_calls == {"aliases": 1, "links": 2}
+                assert download_calls == {"aliases": 2, "links": 2}
 
-                assert session.scalar(select(func.count()).select_from(DatasetRun)) == 1
-                assert session.scalar(select(func.count()).select_from(Job)) == 1
+                assert session.scalar(select(func.count()).select_from(DatasetRun)) == 2
+                assert session.scalar(select(func.count()).select_from(Job)) == 2
                 assert session.scalar(select(func.count()).select_from(Artifact)) == 7
-                completed_run = session.scalar(select(DatasetRun))
-                completed_job = session.scalar(select(Job))
+                completed_run = next(
+                    item
+                    for item in session.scalars(select(DatasetRun)).all()
+                    if item.status == "completed"
+                )
+                completed_job = session.scalar(
+                    select(Job).where(Job.dataset_run_id == completed_run.dataset_run_id)
+                )
                 assert completed_run is not None and completed_run.status == "completed"
                 assert (
                     completed_run.parameters["aliases_artifact_sha256"]
