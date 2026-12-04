@@ -470,7 +470,9 @@ def run_string_crawl(
                             aliases_snapshot, expected_aliases_sha256
                         )
                     except ValueError:
-                        actual_aliases_sha256 = verify_file_integrity(aliases_snapshot).checksum
+                        actual_aliases_sha256 = verify_file_integrity(
+                            aliases_snapshot
+                        ).checksum
                         run.provenance = {
                             **run.provenance,
                             "aliases_checksum_verification": {
