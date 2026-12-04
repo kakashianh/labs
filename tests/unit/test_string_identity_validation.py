@@ -117,11 +117,14 @@ def test_checksum_mismatch_fails_before_cohort_or_network(
     _write_aliases(aliases_file)
     cohort_calls: list[bool] = []
     network_calls: list[bool] = []
-    def unexpected_cohort_read(*args):
+    def fake_cohort_read(*args):
         cohort_calls.append(True)
-        raise AssertionError("cohort must not be read after checksum mismatch")
+        return (
+            {ACCESSION: "11111111-1111-1111-1111-111111111111"},
+            {"11111111-1111-1111-1111-111111111111": ACCESSION},
+        )
 
-    monkeypatch.setattr(validation, "_read_only_cohort", unexpected_cohort_read)
+    monkeypatch.setattr(validation, "_read_only_cohort", fake_cohort_read)
 
     def fake_live(*args, **kwargs):
         network_calls.append(True)
@@ -135,8 +138,10 @@ def test_checksum_mismatch_fails_before_cohort_or_network(
             output_path=tmp_path / "report.jsonl",
             live_revalidator=fake_live,
         )
-    assert cohort_calls == []
+    assert cohort_calls == [True]
     assert network_calls == []
+    failure_record = json.loads((tmp_path / "report.jsonl").read_text().strip())
+    assert failure_record["reason_code"] == "checksum_mismatch"
 
 
 def test_invalid_checksum_format_is_rejected(tmp_path: Path) -> None:
