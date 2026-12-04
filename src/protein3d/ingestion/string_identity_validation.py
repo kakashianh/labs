@@ -18,7 +18,10 @@ from sqlalchemy.orm import Session
 
 from protein3d.ingestion.string_client import iter_ensembl_uniprot_aliases
 from protein3d.ingestion.string_crawler import _cohort_snapshot
-from protein3d.ingestion.string_identity import UniProtEnsemblEvidence
+from protein3d.ingestion.string_identity import (
+    UniProtEnsemblEvidence,
+    normalize_ensembl_protein_id,
+)
 from protein3d.ingestion.uniprot_live_evidence import (
     APPROVED_ENSEMBL_BY_ACCESSION,
     LiveEvidenceResult,
@@ -67,6 +70,19 @@ def _read_only_cohort(
                     if protein is not None:
                         original_by_uuid[protein_id] = protein.canonical_accession
                 return cohort, original_by_uuid
+
+
+def _is_reviewed_ensembl_candidate(string_id: str, expected_ensembl_id: str) -> bool:
+    """Reject other valid UniProt xrefs; only the reviewed stable ID may pass."""
+    taxon, separator, stable_id = string_id.partition(".")
+    if taxon != "9606" or not separator:
+        return False
+    try:
+        return normalize_ensembl_protein_id(stable_id) == normalize_ensembl_protein_id(
+            expected_ensembl_id
+        )
+    except ValueError:
+        return False
 
 
 def _write_jsonl(path: Path, records: list[dict[str, Any]]) -> None:
@@ -203,7 +219,8 @@ def run_identity_validation(
         matches = [
             string_id
             for string_id, alias, source in candidates
-            if verified_string_alias(
+            if _is_reviewed_ensembl_candidate(string_id, expected_ensembl)
+            and verified_string_alias(
                 string_id=string_id,
                 alias=alias,
                 source=source,
