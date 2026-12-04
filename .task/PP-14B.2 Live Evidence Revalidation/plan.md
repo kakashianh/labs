@@ -38,7 +38,7 @@ Revalidate the three PP-14B-approved UniProtKB → Ensembl protein cross-referen
 - [x] Integrate verified aliases into STRING crosswalk while preserving the existing UniProt alias path.
 - [x] Include per-accession live evidence provenance in quality report and immutable artifact output.
 - [x] Add tests for exact match, mismatch/changed data, wrong taxonomy, malformed response, HTTP failure/timeout, and fresh re-fetch (no stale cache replay).
-- [ ] Run lint, format, mypy, unit tests, PostgreSQL integration tests, package/CLI smoke, and Docker Compose validation (CI pending).
+- [x] Run lint, format, mypy, unit tests, PostgreSQL integration tests, package/CLI smoke, and Docker Compose validation (CI run 47249792066 passed).
 - [ ] Review PR and CI before any separate bounded live STRING validation is approved.
 
 ## Acceptance criteria
