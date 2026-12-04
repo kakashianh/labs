@@ -117,9 +117,11 @@ def test_checksum_mismatch_fails_before_cohort_or_network(
     _write_aliases(aliases_file)
     cohort_calls: list[bool] = []
     network_calls: list[bool] = []
-    monkeypatch.setattr(
-        validation, "_read_only_cohort", lambda *args: cohort_calls.append(True)
-    )
+    def unexpected_cohort_read(*args):
+        cohort_calls.append(True)
+        raise AssertionError("cohort must not be read after checksum mismatch")
+
+    monkeypatch.setattr(validation, "_read_only_cohort", unexpected_cohort_read)
 
     def fake_live(*args, **kwargs):
         network_calls.append(True)
