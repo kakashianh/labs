@@ -332,7 +332,7 @@ def run_string_crawl(
         "confidence_threshold": confidence_threshold,
         "cohort_size": len(cohort),
         "cohort_snapshot_sha256": cohort_digest,
-        "aliases_artifact_sha256": expected_aliases_sha256,
+        "expected_aliases_sha256": expected_aliases_sha256,
         "aliases_checksum_policy": ALIASES_CHECKSUM_POLICY,
         "resources": ["protein.aliases", "protein.links.detailed"],
         "network_type": "functional",
@@ -460,7 +460,31 @@ def run_string_crawl(
                 # Fail closed before the alias artifact is uploaded or parsed. This applies
                 # equally to fresh downloads, local cache hits, and MinIO checkpoint restores.
                 if resource == "protein.aliases":
-                    _verify_aliases_checksum(result.path, expected_aliases_sha256)
+                    try:
+                        actual_aliases_sha256 = _verify_aliases_checksum(
+                            result.path, expected_aliases_sha256
+                        )
+                    except ValueError:
+                        actual_aliases_sha256 = verify_file_integrity(result.path).checksum
+                        run.provenance = {
+                            **run.provenance,
+                            "aliases_checksum_verification": {
+                                "status": "mismatch",
+                                "expected_sha256": expected_aliases_sha256,
+                                "actual_sha256": actual_aliases_sha256,
+                            },
+                        }
+                        session.commit()
+                        raise
+                    run.provenance = {
+                        **run.provenance,
+                        "aliases_checksum_verification": {
+                            "status": "verified",
+                            "expected_sha256": expected_aliases_sha256,
+                            "actual_sha256": actual_aliases_sha256,
+                        },
+                    }
+                    session.commit()
 
                 if (
                     checkpoint.get("status") == "completed"
