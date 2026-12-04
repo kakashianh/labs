@@ -89,9 +89,7 @@ def test_validation_reports_verified_go_and_never_queries_no_go(
             {
                 ACCESSION: (
                     UniProtEnsemblEvidence(ACCESSION, ENSEMBL_ID, 9606, "UniProtKB"),
-                    UniProtEnsemblEvidence(
-                        ACCESSION, "ENSP00000999999", 9606, "UniProtKB"
-                    ),
+                    UniProtEnsemblEvidence(ACCESSION, "ENSP00000999999", 9606, "UniProtKB"),
                 )
             },
         )
