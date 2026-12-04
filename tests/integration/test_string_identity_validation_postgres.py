@@ -32,7 +32,12 @@ def test_identity_validation_uses_read_only_cohort_and_creates_no_ingestion_rows
         )
     checksum = hashlib.sha256(aliases_file.read_bytes()).hexdigest()
 
-    def fake_live(accessions: list[str], *, timeout_seconds: float):
+    def fake_live(
+        accessions: list[str], *, timeout_seconds: float
+    ) -> tuple[
+        dict[str, LiveEvidenceResult],
+        dict[str, tuple[UniProtEnsemblEvidence, ...]],
+    ]:
         assert accessions == [accession]
         assert timeout_seconds > 0
         result = LiveEvidenceResult(
