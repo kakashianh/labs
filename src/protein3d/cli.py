@@ -41,6 +41,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="limit the PP-12A cohort for a bounded smoke run",
     )
     string_crawl.add_argument(
+        "--expected-aliases-sha256",
+        required=True,
+        help="required SHA-256 pin for the STRING aliases artifact before ingestion",
+    )
+    string_crawl.add_argument(
         "--manifest", type=Path, default=None, help="JSONL manifest output path"
     )
 
@@ -146,7 +151,12 @@ def main() -> int:
     args = parser.parse_args()
     if args.command == "string-crawl":
         return _run_string_crawl(
-            args.release, args.taxon_id, args.confidence_threshold, args.sample_limit, args.manifest
+            args.release,
+            args.taxon_id,
+            args.confidence_threshold,
+            args.sample_limit,
+            args.expected_aliases_sha256,
+            args.manifest,
         )
     if args.command == "alphafold-crawl":
         return _run_alphafold_crawl(args.sample_limit, args.manifest)
@@ -302,6 +312,7 @@ def _run_string_crawl(
     taxon_id: int,
     confidence_threshold: int,
     sample_limit: int | None,
+    expected_aliases_sha256: str,
     manifest: Path | None,
 ) -> int:
     from protein3d.ingestion.string_crawler import run_string_crawl
@@ -323,6 +334,7 @@ def _run_string_crawl(
                 taxon_id=taxon_id,
                 confidence_threshold=confidence_threshold,
                 sample_limit=sample_limit,
+                expected_aliases_sha256=expected_aliases_sha256,
             )
         print(
             "STRING crawl finished: "
