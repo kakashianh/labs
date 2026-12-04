@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import gzip
 import hashlib
-from pathlib import Path
 import uuid
+from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine, func, select
@@ -11,8 +11,8 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 from testcontainers.postgres import PostgresContainer  # type: ignore[import-untyped]
 
-from protein3d.ingestion.string_identity_validation import run_identity_validation
 from protein3d.ingestion.string_identity import UniProtEnsemblEvidence
+from protein3d.ingestion.string_identity_validation import run_identity_validation
 from protein3d.ingestion.uniprot_live_evidence import LiveEvidenceResult
 from protein3d.metadata.models import Base, DatasetRun, Job, Protein, ProteinIdMapping
 
