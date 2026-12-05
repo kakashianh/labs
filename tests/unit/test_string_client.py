@@ -212,8 +212,8 @@ def test_detailed_links_parse_native_whitespace_format_and_header(tmp_path: Path
         tmp_path,
         "links-whitespace.gz",
         "protein1 protein2 neighborhood fusion cooccurence coexpression "
-        "experimental database textmining combined_score\\n"
-        "9606.ENSP00000000233 9606.ENSP00000000412 0 0 0 97 0 0 151 200\\n",
+        "experimental database textmining combined_score\n"
+        "9606.ENSP00000000233 9606.ENSP00000000412 0 0 0 97 0 0 151 200\n",
     )
 
     edge = next(iter_detailed_interactions(path))
@@ -239,8 +239,8 @@ def test_detailed_links_reject_malformed_whitespace_row_with_line_number(
         tmp_path,
         "links-malformed.gz",
         "protein1 protein2 neighborhood fusion cooccurence coexpression "
-        "experimental database textmining combined_score\\n"
-        "9606.ENSP1 9606.ENSP2 1 2 3\\n",
+        "experimental database textmining combined_score\n"
+        "9606.ENSP1 9606.ENSP2 1 2 3\n",
     )
 
     with pytest.raises(RuntimeError, match="line 2, received 5"):
