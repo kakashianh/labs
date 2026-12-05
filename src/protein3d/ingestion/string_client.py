@@ -268,19 +268,36 @@ def build_crosswalk(
 
 
 def iter_detailed_interactions(path: Path) -> Iterator[StringInteraction]:
-    """Parse STRING detailed links while preserving native 0..1000 scores."""
-    for fields in _iter_tsv(path):
-        if len(fields) != 10:
-            raise StringSourceError(f"Expected 10 detailed-link columns, received {len(fields)}")
-        string_a, string_b, *raw_scores = fields
-        try:
-            scores = [int(value) for value in raw_scores]
-        except ValueError as exc:
-            raise StringSourceError("STRING detailed-link scores must be integers") from exc
-        if any(value < 0 or value > 1000 for value in scores):
-            raise StringSourceError("STRING score outside native 0..1000 range")
-        evidence = dict(zip(EVIDENCE_COLUMNS, scores[:7], strict=True))
-        yield StringInteraction(string_a, string_b, evidence, scores[7])
+    """Parse whitespace-delimited STRING detailed links and preserve native scores."""
+    with gzip.open(path, "rt", encoding="utf-8", newline="") as source:
+        for line_number, line in enumerate(source, start=1):
+            if not line.strip():
+                continue
+            fields = line.split()
+            if (
+                len(fields) == 10
+                and fields[0].lstrip("#").casefold() == "protein1"
+                and fields[1].casefold() == "protein2"
+            ):
+                continue
+            if len(fields) != 10:
+                raise StringSourceError(
+                    "Expected 10 detailed-link columns at "
+                    f"line {line_number}, received {len(fields)}"
+                )
+            string_a, string_b, *raw_scores = fields
+            try:
+                scores = [int(value) for value in raw_scores]
+            except ValueError as exc:
+                raise StringSourceError(
+                    f"STRING detailed-link scores must be integers at line {line_number}"
+                ) from exc
+            if any(value < 0 or value > 1000 for value in scores):
+                raise StringSourceError(
+                    f"STRING score outside native 0..1000 range at line {line_number}"
+                )
+            evidence = dict(zip(EVIDENCE_COLUMNS, scores[:7], strict=True))
+            yield StringInteraction(string_a, string_b, evidence, scores[7])
 
 
 def canonical_edge_key(release: str, taxon_id: int, string_a: str, string_b: str) -> str:
