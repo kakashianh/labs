@@ -194,7 +194,7 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                 assert download_calls == {"aliases": 1}
                 mismatch_run = session.scalar(select(DatasetRun))
                 assert mismatch_run is not None and mismatch_run.status == "failed"
-                assert mismatch_run.parameters["expected_aliases_sha256"] == "0" * 64
+                assert mismatch_run.provenance["parameters"]["expected_aliases_sha256"] == "0" * 64
                 assert mismatch_run.provenance["aliases_checksum_verification"] == {
                     "status": "mismatch",
                     "expected_sha256": "0" * 64,
@@ -216,7 +216,7 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                 failed_run = next(
                     item
                     for item in session.scalars(select(DatasetRun)).all()
-                    if (item.parameters["expected_aliases_sha256"] == expected_aliases_sha256)
+                    if (item.provenance["parameters"]["expected_aliases_sha256"] == expected_aliases_sha256)
                 )
                 assert failed_run.status == "failed"
                 checkpoints = failed_run.provenance["resource_checkpoints"]
@@ -285,10 +285,10 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                 )
                 assert completed_run is not None and completed_run.status == "completed"
                 assert (
-                    completed_run.parameters["expected_aliases_sha256"] == expected_aliases_sha256
+                    completed_run.provenance["parameters"]["expected_aliases_sha256"] == expected_aliases_sha256
                 )
                 assert (
-                    completed_run.parameters["aliases_checksum_policy"]
+                    completed_run.provenance["parameters"]["aliases_checksum_policy"]
                     == string_crawler.ALIASES_CHECKSUM_POLICY
                 )
                 assert completed_run.provenance["aliases_checksum_verification"] == {
