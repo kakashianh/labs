@@ -205,3 +205,43 @@ def test_iter_ensembl_uniprot_aliases_only_yields_exact_namespace(tmp_path: Path
     assert list(iter_ensembl_uniprot_aliases(aliases_path, 9606)) == [
         ("9606.ENSP00000363412", "A0A024R161", "Ensembl_UniProt")
     ]
+
+
+def test_detailed_links_parse_native_whitespace_format_and_header(tmp_path: Path) -> None:
+    path = _gzip_file(
+        tmp_path,
+        "links-whitespace.gz",
+        "protein1 protein2 neighborhood fusion cooccurence coexpression "
+        "experimental database textmining combined_score\\n"
+        "9606.ENSP00000000233 9606.ENSP00000000412 0 0 0 97 0 0 151 200\\n",
+    )
+
+    edge = next(iter_detailed_interactions(path))
+
+    assert edge.string_id_a == "9606.ENSP00000000233"
+    assert edge.string_id_b == "9606.ENSP00000000412"
+    assert edge.evidence_scores == {
+        "neighborhood": 0,
+        "fusion": 0,
+        "cooccurrence": 0,
+        "coexpression": 97,
+        "experimental": 0,
+        "database": 0,
+        "textmining": 151,
+    }
+    assert edge.combined_score == 200
+
+
+def test_detailed_links_reject_malformed_whitespace_row_with_line_number(
+    tmp_path: Path,
+) -> None:
+    path = _gzip_file(
+        tmp_path,
+        "links-malformed.gz",
+        "protein1 protein2 neighborhood fusion cooccurence coexpression "
+        "experimental database textmining combined_score\\n"
+        "9606.ENSP1 9606.ENSP2 1 2 3\\n",
+    )
+
+    with pytest.raises(RuntimeError, match="line 2, received 5"):
+        next(iter_detailed_interactions(path))
