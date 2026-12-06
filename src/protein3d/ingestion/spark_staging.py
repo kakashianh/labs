@@ -135,7 +135,6 @@ def _crosswalk_row(line: str) -> tuple[Any, ...]:
     required = {
         "mapping_status": str,
         "protein_id": str,
-        "reason_code": str,
         "taxon_id": int,
         "uniprot_accession": str,
     }
@@ -147,6 +146,9 @@ def _crosswalk_row(line: str) -> tuple[Any, ...]:
                 raise TypeError("INVALID_FIELD_TYPE")
         elif not isinstance(record[field], expected_type):
             raise TypeError("INVALID_FIELD_TYPE")
+    reason_code = record.get("reason_code")
+    if reason_code is not None and not isinstance(reason_code, str):
+        raise TypeError("INVALID_FIELD_TYPE")
     alias_sources = record.get("alias_sources", {})
     string_ids = record.get("string_ids", [])
     if not isinstance(alias_sources, dict) or not all(
@@ -159,7 +161,7 @@ def _crosswalk_row(line: str) -> tuple[Any, ...]:
         json.dumps(alias_sources, sort_keys=True, separators=(",", ":"), ensure_ascii=False),
         record["mapping_status"],
         record["protein_id"],
-        record["reason_code"],
+        reason_code,
         string_ids,
         record["taxon_id"],
         record["uniprot_accession"],
@@ -358,6 +360,8 @@ def run_string_spark_staging(
                 "source_manifest_sha256": manifest_checksum,
                 "source_artifact_uri": crosswalk_artifact.uri,
                 "source_artifact_sha256": crosswalk_artifact.checksum,
+                "source_version": crosswalk_artifact.source_version,
+                "source_schema_version": crosswalk_artifact.schema_version,
             }.items():
                 crosswalk_quarantine = crosswalk_quarantine.withColumn(column, lit(value))
             crosswalk_quarantine.write.mode("overwrite").parquet(
@@ -414,6 +418,8 @@ def run_string_spark_staging(
                     "source_manifest_sha256": manifest_checksum,
                     "source_artifact_uri": rejected_artifact.uri,
                     "source_artifact_sha256": rejected_artifact.checksum,
+                    "source_version": rejected_artifact.source_version,
+                    "source_schema_version": rejected_artifact.schema_version,
                 }.items():
                     rejected_quarantine = rejected_quarantine.withColumn(column, lit(value))
                 rejected_quarantine.write.mode("overwrite").parquet(
