@@ -334,7 +334,9 @@ def run_string_spark_staging(
                 json.dumps(report, sort_keys=True, indent=2, ensure_ascii=False) + "\n",
                 encoding="utf-8",
             )
-            (output_dir / "string-source-quality.json").write_bytes(\n                local_artifacts["quality-report"].read_bytes()\n            )
+            (output_dir / "string-source-quality.json").write_bytes(
+                local_artifacts["quality-report"].read_bytes()
+            )
         finally:
             spark.stop()
 
