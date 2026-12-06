@@ -7,6 +7,8 @@ from protein3d.ingestion.spark_staging import (
     _select_artifacts,
 )
 
+pytestmark = pytest.mark.unit
+
 
 def _record(name: str, status: str) -> dict[str, object]:
     return {
