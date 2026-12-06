@@ -383,7 +383,9 @@ def run_string_spark_staging(
                 )
                 rejected = (
                     spark.createDataFrame(rejected_rdd, schema=rejected_schema)
-                    .orderBy("string_id_a", "string_id_b", "reason_code", "combined_score", "_source_json")
+                    .orderBy(
+                        "string_id_a", "string_id_b", "reason_code", "combined_score", "_source_json"
+                    )
                     .limit(sample_limit)
                     .drop("_source_json")
                 )
