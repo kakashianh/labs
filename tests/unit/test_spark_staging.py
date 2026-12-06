@@ -111,7 +111,7 @@ def test_rejected_parser_accepts_valid_record() -> None:
     ("line", "expected"),
     [
         ("{broken", "MALFORMED_JSON"),
-        ('{"combined_score":true}', "MISSING_REQUIRED_FIELD"),
+        ('{"combined_score":true}', "INVALID_FIELD_TYPE"),
         (
             '{"combined_score":"700","reason_code":"x","string_id_a":"a",'
             '"string_id_b":"b","string_release":"12.5"}',
