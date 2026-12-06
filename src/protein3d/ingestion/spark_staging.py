@@ -153,9 +153,7 @@ def _crosswalk_row(line: str) -> tuple[Any, ...]:
         isinstance(key, str) for key in alias_sources
     ):
         raise TypeError("INVALID_FIELD_TYPE")
-    if not isinstance(string_ids, list) or not all(
-        isinstance(value, str) for value in string_ids
-    ):
+    if not isinstance(string_ids, list) or not all(isinstance(value, str) for value in string_ids):
         raise TypeError("INVALID_FIELD_TYPE")
     return (
         json.dumps(alias_sources, sort_keys=True, separators=(",", ":"), ensure_ascii=False),
@@ -214,6 +212,7 @@ def _validation_error(line: str, parser: Any) -> str | None:
 def _quarantine_row(line: str, parser: Any) -> tuple[str, str]:
     reason = _validation_error(line, parser)
     return (line, reason or "INVALID_RECORD")
+
 
 def run_string_spark_staging(
     settings: Settings,
@@ -328,9 +327,7 @@ def run_string_spark_staging(
             crosswalk_invalid_lines = crosswalk_lines.filter(
                 lambda line: _validation_error(line, _crosswalk_row) is not None
             )
-            crosswalk_rdd = crosswalk_valid_lines.map(
-                lambda line: (*_crosswalk_row(line), line)
-            )
+            crosswalk_rdd = crosswalk_valid_lines.map(lambda line: (*_crosswalk_row(line), line))
             crosswalk = (
                 spark.createDataFrame(crosswalk_rdd, schema=crosswalk_schema)
                 .orderBy("uniprot_accession", "protein_id", "_source_json")
@@ -378,9 +375,7 @@ def run_string_spark_staging(
                 rejected_invalid_lines = rejected_lines.filter(
                     lambda line: _validation_error(line, _rejected_row) is not None
                 )
-                rejected_rdd = rejected_valid_lines.map(
-                    lambda line: (*_rejected_row(line), line)
-                )
+                rejected_rdd = rejected_valid_lines.map(lambda line: (*_rejected_row(line), line))
                 rejected = (
                     spark.createDataFrame(rejected_rdd, schema=rejected_schema)
                     .orderBy(
