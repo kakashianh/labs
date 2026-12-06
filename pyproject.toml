@@ -61,3 +61,7 @@ mypy_path = "src"
 files = ["src", "tests"]
 strict = true
 warn_unused_configs = true
+
+[[tool.mypy.overrides]]
+module = ["pyspark.*"]
+ignore_missing_imports = true
