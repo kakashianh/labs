@@ -200,8 +200,8 @@ def run_string_spark_staging(
 
     # Spark is an optional extra; importing this module does not require it.
     try:
-        from pyspark.sql import SparkSession
-        from pyspark.sql.types import (
+        from pyspark.sql import SparkSession  # type: ignore[import-not-found]
+        from pyspark.sql.types import (  # type: ignore[import-not-found]
             ArrayType,
             IntegerType,
             StringType,
@@ -216,8 +216,7 @@ def run_string_spark_staging(
     with TemporaryDirectory(prefix="protein3d-pp17-") as temp_dir:
         root = Path(temp_dir)
         manifest_path = root / "source-manifest.jsonl"
-        manifest_size, manifest_checksum = store.get_file(manifest_key, manifest_path)
-        del manifest_size
+        _manifest_size, manifest_checksum = store.get_file(manifest_key, manifest_path)
         if manifest_checksum != expected_manifest_sha256:
             raise ValueError(
                 "Source manifest SHA-256 mismatch: "
@@ -261,6 +260,10 @@ def run_string_spark_staging(
             ]
         )
 
+        from pyspark.sql.functions import lit  # type: ignore[import-not-found]
+
+        crosswalk_count = 0
+        rejected_count = 0
         spark = (
             SparkSession.builder.master("local[*]")
             .appName("protein3d-pp17-string-staging")
@@ -275,6 +278,16 @@ def run_string_spark_staging(
             crosswalk = spark.createDataFrame(crosswalk_rdd, schema=crosswalk_schema).limit(
                 sample_limit
             )
+            crosswalk_artifact = artifacts["crosswalk"]
+            for column, value in {
+                "source_manifest_uri": manifest_uri,
+                "source_manifest_sha256": manifest_checksum,
+                "source_artifact_uri": crosswalk_artifact.uri,
+                "source_artifact_sha256": crosswalk_artifact.checksum,
+                "source_version": crosswalk_artifact.source_version,
+                "source_schema_version": crosswalk_artifact.schema_version,
+            }.items():
+                crosswalk = crosswalk.withColumn(column, lit(value))
             crosswalk_count = crosswalk.count()
             crosswalk.write.mode("overwrite").parquet(str(output_dir / "string-crosswalk"))
 
@@ -287,6 +300,16 @@ def run_string_spark_staging(
                 rejected = spark.createDataFrame(rejected_rdd, schema=rejected_schema).limit(
                     sample_limit
                 )
+                rejected_artifact = artifacts["rejected-interactions"]
+                for column, value in {
+                    "source_manifest_uri": manifest_uri,
+                    "source_manifest_sha256": manifest_checksum,
+                    "source_artifact_uri": rejected_artifact.uri,
+                    "source_artifact_sha256": rejected_artifact.checksum,
+                    "source_version": rejected_artifact.source_version,
+                    "source_schema_version": rejected_artifact.schema_version,
+                }.items():
+                    rejected = rejected.withColumn(column, lit(value))
                 rejected_count = rejected.count()
                 rejected.write.mode("overwrite").parquet(
                     str(output_dir / "string-rejected-interactions")
