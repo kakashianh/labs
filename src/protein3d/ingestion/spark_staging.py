@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
-import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -51,14 +49,6 @@ class SparkStagingSummary:
     alphafold: str
     uniprot: str
     go_annotations: str
-
-
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _object_key_from_uri(uri: str, expected_bucket: str) -> str:
@@ -200,8 +190,8 @@ def run_string_spark_staging(
 
     # Spark is an optional extra; importing this module does not require it.
     try:
-        from pyspark.sql import SparkSession  # type: ignore[import-not-found]
-        from pyspark.sql.types import (  # type: ignore[import-not-found]
+        from pyspark.sql import SparkSession
+        from pyspark.sql.types import (
             ArrayType,
             IntegerType,
             StringType,
@@ -260,7 +250,7 @@ def run_string_spark_staging(
             ]
         )
 
-        from pyspark.sql.functions import lit  # type: ignore[import-not-found]
+        from pyspark.sql.functions import lit
 
         crosswalk_count = 0
         rejected_count = 0
@@ -344,7 +334,7 @@ def run_string_spark_staging(
                 json.dumps(report, sort_keys=True, indent=2, ensure_ascii=False) + "\n",
                 encoding="utf-8",
             )
-            shutil.copy2(local_artifacts["quality-report"], output_dir / "string-source-quality.json")
+            (output_dir / "string-source-quality.json").write_bytes(\n                local_artifacts["quality-report"].read_bytes()\n            )
         finally:
             spark.stop()
 
