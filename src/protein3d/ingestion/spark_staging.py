@@ -131,35 +131,89 @@ def _download_verified(
 def _crosswalk_row(line: str) -> tuple[Any, ...]:
     record = json.loads(line)
     if not isinstance(record, dict):
-        raise ValueError("Crosswalk row must be a JSON object")
+        raise ValueError("INVALID_RECORD_TYPE")
+    required = {
+        "mapping_status": str,
+        "protein_id": str,
+        "taxon_id": int,
+        "uniprot_accession": str,
+    }
+    for field, expected_type in required.items():
+        if field not in record or record[field] is None:
+            raise ValueError("MISSING_REQUIRED_FIELD")
+        if expected_type is int:
+            if isinstance(record[field], bool) or not isinstance(record[field], int):
+                raise TypeError("INVALID_FIELD_TYPE")
+        elif not isinstance(record[field], expected_type):
+            raise TypeError("INVALID_FIELD_TYPE")
+    reason_code = record.get("reason_code")
+    if reason_code is not None and not isinstance(reason_code, str):
+        raise TypeError("INVALID_FIELD_TYPE")
     alias_sources = record.get("alias_sources", {})
     string_ids = record.get("string_ids", [])
-    if not isinstance(alias_sources, dict) or not isinstance(string_ids, list):
-        raise ValueError("Crosswalk alias_sources/string_ids have invalid types")
-    if not all(isinstance(value, str) for value in string_ids):
-        raise ValueError("Crosswalk string_ids must contain strings")
+    if not isinstance(alias_sources, dict) or not all(
+        isinstance(key, str) for key in alias_sources
+    ):
+        raise TypeError("INVALID_FIELD_TYPE")
+    if not isinstance(string_ids, list) or not all(isinstance(value, str) for value in string_ids):
+        raise TypeError("INVALID_FIELD_TYPE")
     return (
         json.dumps(alias_sources, sort_keys=True, separators=(",", ":"), ensure_ascii=False),
-        record.get("mapping_status"),
-        record.get("protein_id"),
-        record.get("reason_code"),
+        record["mapping_status"],
+        record["protein_id"],
+        reason_code,
         string_ids,
-        record.get("taxon_id"),
-        record.get("uniprot_accession"),
+        record["taxon_id"],
+        record["uniprot_accession"],
     )
 
 
 def _rejected_row(line: str) -> tuple[Any, ...]:
     record = json.loads(line)
     if not isinstance(record, dict):
-        raise ValueError("Rejected interaction row must be a JSON object")
+        raise ValueError("INVALID_RECORD_TYPE")
+    required = {
+        "combined_score": int,
+        "reason_code": str,
+        "string_id_a": str,
+        "string_id_b": str,
+        "string_release": str,
+    }
+    for field, expected_type in required.items():
+        if field not in record or record[field] is None:
+            raise ValueError("MISSING_REQUIRED_FIELD")
+        if expected_type is int:
+            if isinstance(record[field], bool) or not isinstance(record[field], int):
+                raise TypeError("INVALID_FIELD_TYPE")
+        elif not isinstance(record[field], expected_type):
+            raise TypeError("INVALID_FIELD_TYPE")
     return (
-        record.get("combined_score"),
-        record.get("reason_code"),
-        record.get("string_id_a"),
-        record.get("string_id_b"),
-        record.get("string_release"),
+        record["combined_score"],
+        record["reason_code"],
+        record["string_id_a"],
+        record["string_id_b"],
+        record["string_release"],
     )
+
+
+def _validation_error(line: str, parser: Any) -> str | None:
+    try:
+        parser(line)
+    except json.JSONDecodeError:
+        return "MALFORMED_JSON"
+    except TypeError:
+        return "INVALID_FIELD_TYPE"
+    except ValueError as exc:
+        reason = str(exc)
+        if reason in {"INVALID_RECORD_TYPE", "MISSING_REQUIRED_FIELD"}:
+            return reason
+        return "INVALID_RECORD"
+    return None
+
+
+def _quarantine_row(line: str, parser: Any) -> tuple[str, str]:
+    reason = _validation_error(line, parser)
+    return (line, reason or "INVALID_RECORD")
 
 
 def run_string_spark_staging(
@@ -234,7 +288,8 @@ def run_string_spark_staging(
                 StructField("reason_code", StringType(), True),
                 StructField("string_ids", ArrayType(StringType(), False), False),
                 StructField("taxon_id", IntegerType(), True),
-                StructField("uniprot_accession", StringType(), True),
+                StructField("uniprot_accession", StringType(), False),
+                StructField("_source_json", StringType(), False),
             ]
         )
         rejected_schema = StructType(
@@ -243,7 +298,14 @@ def run_string_spark_staging(
                 StructField("reason_code", StringType(), True),
                 StructField("string_id_a", StringType(), True),
                 StructField("string_id_b", StringType(), True),
-                StructField("string_release", StringType(), True),
+                StructField("string_release", StringType(), False),
+                StructField("_source_json", StringType(), False),
+            ]
+        )
+        quarantine_schema = StructType(
+            [
+                StructField("raw_json", StringType(), False),
+                StructField("reason_code", StringType(), False),
             ]
         )
 
@@ -251,6 +313,8 @@ def run_string_spark_staging(
 
         crosswalk_count = 0
         rejected_count = 0
+        crosswalk_quarantined = 0
+        rejected_quarantined = 0
         spark = (
             SparkSession.builder.master("local[*]")
             .appName("protein3d-pp17-string-staging")
@@ -258,12 +322,27 @@ def run_string_spark_staging(
             .getOrCreate()
         )
         try:
-            crosswalk_rdd = spark.sparkContext.textFile(str(local_artifacts["crosswalk"])).map(
-                _crosswalk_row
+            crosswalk_lines = spark.sparkContext.textFile(str(local_artifacts["crosswalk"]))
+            crosswalk_valid_lines = crosswalk_lines.filter(
+                lambda line: _validation_error(line, _crosswalk_row) is None
             )
-            crosswalk = spark.createDataFrame(crosswalk_rdd, schema=crosswalk_schema).limit(
-                sample_limit
+            crosswalk_invalid_lines = crosswalk_lines.filter(
+                lambda line: _validation_error(line, _crosswalk_row) is not None
             )
+            crosswalk_rdd = crosswalk_valid_lines.map(lambda line: (*_crosswalk_row(line), line))
+            crosswalk = (
+                spark.createDataFrame(crosswalk_rdd, schema=crosswalk_schema)
+                .orderBy("uniprot_accession", "protein_id", "_source_json")
+                .limit(sample_limit)
+                .drop("_source_json")
+            )
+            crosswalk_quarantine_rdd = crosswalk_invalid_lines.map(
+                lambda line: _quarantine_row(line, _crosswalk_row)
+            )
+            crosswalk_quarantine = spark.createDataFrame(
+                crosswalk_quarantine_rdd, schema=quarantine_schema
+            )
+            crosswalk_quarantined = crosswalk_quarantine.count()
             crosswalk_artifact = artifacts["crosswalk"]
             for column, value in {
                 "source_manifest_uri": manifest_uri,
@@ -276,15 +355,50 @@ def run_string_spark_staging(
                 crosswalk = crosswalk.withColumn(column, lit(value))
             crosswalk_count = crosswalk.count()
             crosswalk.write.mode("overwrite").parquet(str(output_dir / "string-crosswalk"))
+            for column, value in {
+                "source_manifest_uri": manifest_uri,
+                "source_manifest_sha256": manifest_checksum,
+                "source_artifact_uri": crosswalk_artifact.uri,
+                "source_artifact_sha256": crosswalk_artifact.checksum,
+                "source_version": crosswalk_artifact.source_version,
+                "source_schema_version": crosswalk_artifact.schema_version,
+            }.items():
+                crosswalk_quarantine = crosswalk_quarantine.withColumn(column, lit(value))
+            crosswalk_quarantine.write.mode("overwrite").parquet(
+                str(output_dir / "string-crosswalk-quarantine")
+            )
 
             rejected_count = 0
             if "rejected-interactions" in local_artifacts:
-                rejected_rdd = spark.sparkContext.textFile(
+                rejected_lines = spark.sparkContext.textFile(
                     str(local_artifacts["rejected-interactions"])
-                ).map(_rejected_row)
-                rejected = spark.createDataFrame(rejected_rdd, schema=rejected_schema).limit(
-                    sample_limit
                 )
+                rejected_valid_lines = rejected_lines.filter(
+                    lambda line: _validation_error(line, _rejected_row) is None
+                )
+                rejected_invalid_lines = rejected_lines.filter(
+                    lambda line: _validation_error(line, _rejected_row) is not None
+                )
+                rejected_rdd = rejected_valid_lines.map(lambda line: (*_rejected_row(line), line))
+                rejected = (
+                    spark.createDataFrame(rejected_rdd, schema=rejected_schema)
+                    .orderBy(
+                        "string_id_a",
+                        "string_id_b",
+                        "reason_code",
+                        "combined_score",
+                        "_source_json",
+                    )
+                    .limit(sample_limit)
+                    .drop("_source_json")
+                )
+                rejected_quarantine_rdd = rejected_invalid_lines.map(
+                    lambda line: _quarantine_row(line, _rejected_row)
+                )
+                rejected_quarantine = spark.createDataFrame(
+                    rejected_quarantine_rdd, schema=quarantine_schema
+                )
+                rejected_quarantined = rejected_quarantine.count()
                 rejected_artifact = artifacts["rejected-interactions"]
                 for column, value in {
                     "source_manifest_uri": manifest_uri,
@@ -299,6 +413,18 @@ def run_string_spark_staging(
                 rejected.write.mode("overwrite").parquet(
                     str(output_dir / "string-rejected-interactions")
                 )
+                for column, value in {
+                    "source_manifest_uri": manifest_uri,
+                    "source_manifest_sha256": manifest_checksum,
+                    "source_artifact_uri": rejected_artifact.uri,
+                    "source_artifact_sha256": rejected_artifact.checksum,
+                    "source_version": rejected_artifact.source_version,
+                    "source_schema_version": rejected_artifact.schema_version,
+                }.items():
+                    rejected_quarantine = rejected_quarantine.withColumn(column, lit(value))
+                rejected_quarantine.write.mode("overwrite").parquet(
+                    str(output_dir / "string-rejected-interactions-quarantine")
+                )
 
             report = {
                 "pipeline": "PP-17",
@@ -309,6 +435,8 @@ def run_string_spark_staging(
                 "sample_limit": sample_limit,
                 "crosswalk_rows": crosswalk_count,
                 "rejected_rows": rejected_count,
+                "crosswalk_quarantined_rows": crosswalk_quarantined,
+                "rejected_quarantined_rows": rejected_quarantined,
                 "validated_interactions": "NOT_PUBLISHED",
                 "alphafold": "BLOCKED_UPSTREAM: no AlphaFold artifact manifest",
                 "uniprot": "BLOCKED_UPSTREAM: published UniProt object is unavailable",
