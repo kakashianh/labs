@@ -82,6 +82,25 @@ def test_crosswalk_parser_accepts_valid_record() -> None:
     assert _crosswalk_row(line)[-1] == "P12345"
 
 
+def test_crosswalk_parser_accepts_null_reason_code_for_mapped_record() -> None:
+    line = (
+        '{"mapping_status":"mapped","protein_id":"p1","reason_code":null,'
+        '"taxon_id":9606,"uniprot_accession":"P12345","alias_sources":{},'
+        '"string_ids":["9606.ENSP1"]}'
+    )
+    row = _crosswalk_row(line)
+    assert row[3] is None
+    assert row[-1] == "P12345"
+
+
+def test_crosswalk_parser_rejects_non_string_reason_code() -> None:
+    line = (
+        '{"mapping_status":"mapped","protein_id":"p1","reason_code":7,'
+        '"taxon_id":9606,"uniprot_accession":"P12345"}'
+    )
+    assert _validation_error(line, _crosswalk_row) == "INVALID_FIELD_TYPE"
+
+
 @pytest.mark.parametrize(
     ("line", "expected"),
     [
