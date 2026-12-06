@@ -80,9 +80,7 @@ def _select_artifacts(
             continue
         expected_status = SUPPORTED_ARTIFACTS[str(name)]
         if record.get("status") != expected_status:
-            raise ValueError(
-                f"Artifact {name} must have manifest status {expected_status!r}"
-            )
+            raise ValueError(f"Artifact {name} must have manifest status {expected_status!r}")
         checksum = record.get("checksum")
         size_bytes = record.get("size_bytes")
         uri = record.get("object_uri")
@@ -126,8 +124,7 @@ def _download_verified(
         )
     if checksum != artifact.checksum:
         raise ValueError(
-            f"{artifact.name} SHA-256 mismatch: "
-            f"expected={artifact.checksum}, actual={checksum}"
+            f"{artifact.name} SHA-256 mismatch: expected={artifact.checksum}, actual={checksum}"
         )
 
 
@@ -261,9 +258,8 @@ def run_string_spark_staging(
             .getOrCreate()
         )
         try:
-            crosswalk_rdd = (
-                spark.sparkContext.textFile(str(local_artifacts["crosswalk"]))
-                .map(_crosswalk_row)
+            crosswalk_rdd = spark.sparkContext.textFile(str(local_artifacts["crosswalk"])).map(
+                _crosswalk_row
             )
             crosswalk = spark.createDataFrame(crosswalk_rdd, schema=crosswalk_schema).limit(
                 sample_limit
@@ -283,10 +279,9 @@ def run_string_spark_staging(
 
             rejected_count = 0
             if "rejected-interactions" in local_artifacts:
-                rejected_rdd = (
-                    spark.sparkContext.textFile(str(local_artifacts["rejected-interactions"]))
-                    .map(_rejected_row)
-                )
+                rejected_rdd = spark.sparkContext.textFile(
+                    str(local_artifacts["rejected-interactions"])
+                ).map(_rejected_row)
                 rejected = spark.createDataFrame(rejected_rdd, schema=rejected_schema).limit(
                     sample_limit
                 )

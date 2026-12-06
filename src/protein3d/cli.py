@@ -157,9 +157,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="required SHA-256 pin for the source manifest",
     )
     spark_ingest.add_argument("--sample-limit", type=int, default=10)
-    spark_ingest.add_argument(
-        "--output-dir", type=Path, default=Path("data/processed/pp17")
-    )
+    spark_ingest.add_argument("--output-dir", type=Path, default=Path("data/processed/pp17"))
 
     return parser
 
