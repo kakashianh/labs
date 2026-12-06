@@ -146,7 +146,11 @@ def build_parser() -> argparse.ArgumentParser:
         "spark-ingest",
         help="verify a pinned source manifest and create bounded PP-17 Spark staging datasets",
     )
-    spark_ingest.add_argument("--manifest-uri", required=True, help="exact s3:// URI of the STRING manifest")
+    spark_ingest.add_argument(
+        "--manifest-uri",
+        required=True,
+        help="exact s3:// URI of the STRING manifest",
+    )
     spark_ingest.add_argument(
         "--expected-manifest-sha256",
         required=True,
