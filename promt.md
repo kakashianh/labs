@@ -1,0 +1,1 @@
+sao trong git ko thấy , nó bị iggnore à

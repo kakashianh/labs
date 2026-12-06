@@ -26,6 +26,11 @@ dev = [
 [project.scripts]
 protein3d = "protein3d.cli:main"
 
+[project.optional-dependencies]
+spark = [
+    "pyspark==4.3.0",
+]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
