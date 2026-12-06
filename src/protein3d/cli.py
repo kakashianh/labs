@@ -142,6 +142,21 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="JSONL manifest output path (default: data/manifests with UTC timestamp)",
     )
+    spark_ingest = commands.add_parser(
+        "spark-ingest",
+        help="verify a pinned source manifest and create bounded PP-17 Spark staging datasets",
+    )
+    spark_ingest.add_argument("--manifest-uri", required=True, help="exact s3:// URI of the STRING manifest")
+    spark_ingest.add_argument(
+        "--expected-manifest-sha256",
+        required=True,
+        help="required SHA-256 pin for the source manifest",
+    )
+    spark_ingest.add_argument("--sample-limit", type=int, default=10)
+    spark_ingest.add_argument(
+        "--output-dir", type=Path, default=Path("data/processed/pp17")
+    )
+
     return parser
 
 
@@ -172,6 +187,13 @@ def main() -> int:
         )
     if args.command == "uniprot-go":
         return _run_uniprot_go(args.sample_limit)
+    if args.command == "spark-ingest":
+        return _run_spark_ingest(
+            args.manifest_uri,
+            args.expected_manifest_sha256,
+            args.sample_limit,
+            args.output_dir,
+        )
     if args.command == "string-identity-validate":
         return _run_string_identity_validate(
             args.aliases_file,
@@ -456,6 +478,38 @@ def _run_string_identity_validate(
         return 3
     finally:
         engine.dispose()
+
+
+def _run_spark_ingest(
+    manifest_uri: str,
+    expected_manifest_sha256: str,
+    sample_limit: int,
+    output_dir: Path,
+) -> int:
+    from protein3d.ingestion.spark_staging import run_string_spark_staging
+
+    settings = get_settings()
+    try:
+        summary = run_string_spark_staging(
+            settings,
+            manifest_uri=manifest_uri,
+            expected_manifest_sha256=expected_manifest_sha256,
+            output_dir=output_dir,
+            sample_limit=sample_limit,
+        )
+        print(
+            "PP-17 Spark staging finished: "
+            f"crosswalk_rows={summary.crosswalk_rows}, "
+            f"rejected_rows={summary.rejected_rows}, "
+            f"output_dir={summary.output_dir}, "
+            f"validated_interactions={summary.validated_interactions}, "
+            f"alphafold={summary.alphafold}, uniprot={summary.uniprot}, "
+            f"go_annotations={summary.go_annotations}"
+        )
+        return 0
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"PP-17 Spark staging failed: {type(exc).__name__}: {exc}")
+        return 3
 
 
 if __name__ == "__main__":
