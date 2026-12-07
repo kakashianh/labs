@@ -172,3 +172,60 @@ Run terminal checks as one grouped command from the repository root. Use `set -o
 - [ ] No database/object-store/network access or source mutation occurs.
 - [ ] PP-19 remains BLOCKED unless every upstream evidence gate is independently satisfied.
 
+
+
+## 11. Step 3C — Targeted source and repository-format investigation
+
+### Purpose
+
+Continue from the Step 3B broad inventory without repeating filename-only discovery. The Step 3B result found 109 files under `data/`, scanned 25 content-readable candidates, identified 16 content candidates, and left 84 files unverified or unscanned. It also reconfirmed that the PP-18 snapshot is a valid 10-row baseline only. These findings do not establish that the approved reference-proteome snapshot is absent from every supported local storage format.
+
+Step 3C must reduce the 84-file uncertainty and inspect the 16 candidate files using their actual content/schema. It must also inspect repository code and configuration to identify the project's real UniProt reference-proteome cache conventions. Do not assume a filename, schema, or cache path.
+
+### Required investigation
+
+- [ ] Preserve the Step 3B log and all unrelated untracked files. In particular, do not remove or overwrite `pp19a-step1-location-diagnostics.log`.
+- [ ] Reconcile the Step 3B inventory counts: 109 total files, 25 content-scanned, 16 content candidates, and 84 unverified/unscanned. Explain which file types account for the unverified group. Do not count Spark checksum sidecars or generated logs as biological source evidence.
+- [ ] Inspect all 16 Step 3B content candidates read-only. For JSON/JSONL, TSV/CSV, XML, and text, inspect actual keys/headers and representative records plus complete record counts where feasible. For gzip, inspect the decompressed stream without writing a decompressed copy. For Parquet, inspect footer/schema and row counts using dependencies already installed. For archives or unknown binary formats, inspect magic/signature and list/read members in memory only when safe and supported; do not extract files to disk.
+- [ ] Explicitly inspect the current PP-18 mapping snapshot and manifest, PP-17 crosswalk and quality summaries, PP-14 Ensembl crosswalk evidence, STRING alias cache, and relevant manifests. Classify each by its actual semantic role. Do not treat STRING node aliases, PP-17 crosswalk rows, PP-14 Ensembl evidence, or PP-18 baseline mappings as a reference-proteome population.
+- [ ] Inspect repository source code, tests, CLI help, configuration examples, and dependency declarations for UniProt reference-proteome retrieval/parsing/cache conventions. Use local source search only; do not invoke a CLI that performs network access, a crawler, or a download. Record exact source paths, functions/classes, expected fields, file formats, and configured cache roots. Distinguish implemented support from merely documented or planned support.
+- [ ] Review the 84 previously unverified/unscanned files by file signature and extension. Select plausible source-bearing files for safe in-memory inspection; explicitly list any remaining uninspectable files and why. Do not assume binary means irrelevant.
+- [ ] For every plausible reference-proteome candidate, validate content and metadata against exact proteome ID `UP000005640`, taxon `9606`, organism identity, source release/version, retrieval/export metadata, and a defensible checksum/size. Report actual schema names, accession field, total records, unique canonical accessions, duplicate accessions, isoform rows, invalid/missing accessions, taxon conflicts, and eligible unique canonical accessions.
+- [ ] Do not count isoform accessions as separate canonical proteins. Do not silently normalize malformed identifiers. Document the exact eligibility rule before calculating the count.
+- [ ] Reverify PP-18 baseline snapshot SHA-256 `3d51e64c4b2a390ebf536e5eb79741a563af67d583b5abfe38593e30e92ce44a`, size 3,400 bytes, 10 rows, schema `pp18-primary-uniprot-mapping-snapshot-1.0`, contract `primary_uniprot_mapping_to_canonical_protein_v1`, source `uniprot`, source version `2026_04`, and read-only export metadata. Do not expand its scope beyond those 10 rows.
+- [ ] Keep reference-proteome availability and expanded exact mapping coverage as separate gates. Step 3C does not authorize a database query; PostgreSQL mapping coverage remains `NOT_ASSESSED` unless a later separately approved read-only DB audit is defined.
+- [ ] Record all candidate paths, file signatures, sizes, SHA-256 values, actual schemas, row counts, source metadata, inspection limitations, and classification in the execution log. The log must distinguish `VERIFIED_SOURCE`, `NON_SOURCE_OR_DERIVED_ARTIFACT`, and `UNVERIFIED`.
+
+### Decision rules
+
+Report these statuses independently:
+
+- `REFERENCE_PROTEOME=VERIFIED|MISSING|BLOCKED_UNVERIFIED`
+- `ELIGIBLE_POPULATION=PASS_500|BLOCKED_BELOW_500|UNKNOWN`
+- `EXPANDED_EXACT_MAPPING=VERIFIED|MISSING|UNKNOWN|NOT_ASSESSED`
+- `REPOSITORY_CACHE_CONVENTION=IDENTIFIED|NOT_IMPLEMENTED|UNKNOWN`
+- `STEP3_READINESS=READY_FOR_SEPARATELY_APPROVED_STEP4|BLOCKED`
+
+A reference-proteome snapshot is VERIFIED only when its content and metadata establish the approved `UP000005640` identity, human taxon 9606, source/version, actual schema, complete record accounting, and checksum/size integrity. The eligible population passes only with at least 500 unique eligible canonical accessions. Expanded exact mapping is VERIFIED only with independently validated exact accession-to-canonical-UUID evidence, including source/version, contract, uniqueness, valid UUIDs, and lineage. The existing 10-row PP-18 snapshot cannot satisfy the expanded mapping gate.
+
+Do not declare Step 3 READY solely because a reference-proteome file is found. If reference proteome is verified but expanded exact mappings are not, report the reference-proteome gate as passed and overall Step 3 readiness as BLOCKED. If no candidate can be verified after the targeted investigation, report MISSING only for the inspected supported local roots/formats; do not claim that external or unmounted storage was checked.
+
+### Execution and safety contract
+
+- Local repository inspection only. No network, API calls, download, crawler, or external source refresh.
+- No PostgreSQL connection/query, MinIO access, cache mutation, decompression-to-disk, extraction-to-disk, cohort generation, Spark staging, manifest mutation, or artifact publication.
+- No mapping inference, policy relaxation, or PPI edge creation.
+- Use only already-installed dependencies and repository-native read-only inspection. If a format requires a missing dependency or cannot be safely inspected, mark it `UNVERIFIED`; do not install packages.
+- Group terminal commands from the repository root. Use `set -o pipefail`, run the work inside a `set -Eeuo pipefail` subshell, pipe combined output through `tee` to a dedicated log under `data/reports/`, and immediately capture `STATUS=${PIPESTATUS[0]}`. Emit the numeric status, never the literal shell expression. Do not use `/tmp`.
+- Preserve all unrelated worktree files and do not clean the repository.
+
+### Step 3C acceptance criteria
+
+- [ ] The 16 content candidates and the 84 previously unverified/unscanned files have explicit dispositions.
+- [ ] Actual schemas and semantic roles are recorded; derived PP-17/PP-18/PP-14/STRING artifacts are not misclassified as the reference-proteome snapshot.
+- [ ] Repository code inspection identifies the real implemented UniProt cache/parser contract, or records that no implementation was found.
+- [ ] Any reference-proteome candidate is validated by content, metadata, complete record accounting, and checksum/size—not filename or token matches.
+- [ ] The 500-eligible-canonical-accession gate is computed using an explicit rule.
+- [ ] Expanded exact mapping coverage is separately evidenced or remains UNKNOWN/NOT_ASSESSED.
+- [ ] No network, database, object-store, crawler, cache, staging, or publication side effects occur.
+- [ ] The final decision uses the independent statuses above and does not unblock PP-19 production processing without every required upstream gate.
