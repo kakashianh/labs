@@ -139,6 +139,16 @@ def run_canonical_association_staging(
     )
     try:
         crosswalk = spark.read.parquet(str(crosswalk_dir))
+        quarantine_dir = crosswalk_dir.parent / "string-crosswalk-quarantine"
+        if not quarantine_dir.is_dir():
+            raise ValueError(f"Missing PP-17 crosswalk quarantine dataset: {quarantine_dir}")
+        quarantine = spark.read.parquet(str(quarantine_dir))
+        quarantine_count = quarantine.count()
+        if quarantine_count:
+            raise ValueError(
+                "PP-17 crosswalk contains quarantined rows; resolve the upstream "
+                "quarantine contract before canonical association staging"
+            )
         required_columns = {
             "mapping_status",
             "protein_id",
@@ -405,6 +415,7 @@ def run_canonical_association_staging(
             ).count(),
             "distinct_canonical_protein_ids": accepted.select("protein_id").distinct().count(),
             "duplicate_association_keys": duplicate_count,
+            "crosswalk_quarantined_rows": quarantine_count,
             "decision_reason_counts": dict(sorted(reason_counts.items())),
             "string_source_version": "12.5",
             "primary_uniprot_source_version": PRIMARY_SOURCE_VERSION,
