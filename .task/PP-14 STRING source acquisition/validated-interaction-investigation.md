@@ -279,3 +279,105 @@ The final report must include:
 - Proven causes are separated from hypotheses.
 - No source policy, database state, MinIO object, or staging output was changed.
 - The investigation log is attached to the task discussion; do not commit the local log.
+
+
+## 10. Follow-up findings — raw detailed links × exact crosswalk
+
+### 10.1 Execution and integrity
+
+A second read-only analysis was executed in Codespaces against the local copies of the two pinned raw artifacts and the PP-17 crosswalk output.
+
+- Log: `data/reports/pp14-raw-interaction-crosswalk-analysis.log`
+- `AUDIT_RESULT=PASS`, `COMMAND_EXIT_STATUS=0`
+- Database access: none; MinIO access: none; PostgreSQL writes: none; staging writes: none.
+- Raw aliases SHA-256: `b65f730b993ed0c1bd72edf4565d3d425db42861101b29699704810e8f125680`, 19,777,800 bytes — verified.
+- Raw detailed links SHA-256: `2c447172e6440e77d019a19ebfc608b9fa9cac6501461b432868f0b0d359ba51`, 103,004,268 bytes — verified.
+
+The detailed-links header observed in the file is:
+
+```text
+protein1 protein2 neighborhood fusion cooccurence coexpression experimental database textmining combined_score
+```
+
+The aliases first line is:
+
+```text
+#string_protein_id<TAB>alias<TAB>source
+```
+
+The detailed-links file is the taxon-specific `9606.protein.links.detailed.txt.gz` source artifact. Its observed schema has two STRING protein identifiers and eight evidence/combined score columns; it does not contain a separate taxon column.
+
+### 10.2 Exact mapped identifiers
+
+The PP-17 crosswalk contains exactly three mapped STRING identifiers:
+
+| STRING identifier | UniProt accession |
+|---|---|
+| `9606.ENSP00000363412` | `A0A024R161` |
+| `9606.ENSP00000481091` | `A0A024R0Y4` |
+| `9606.ENSP00000491117` | `A0A024R1R8` |
+
+No additional STRING identifiers were treated as mapped for this analysis.
+
+### 10.3 Raw source endpoint coverage
+
+The parser read all 10,826,054 detailed-link rows and compared both endpoints against the exact three-ID mapped set.
+
+| Measure | Rows |
+|---|---:|
+| Endpoint A belongs to mapped set | 883 |
+| Endpoint B belongs to mapped set | 883 |
+| Exactly one endpoint belongs to mapped set | 1,766 |
+| Both endpoints belong to mapped set | **0** |
+| Neither endpoint belongs to mapped set | 10,824,288 |
+| Distinct mapped endpoint IDs observed | 3 |
+| Unique source pairs with both endpoints mapped | **0** |
+
+The endpoint-A and endpoint-B counts overlap only if a row has both endpoints mapped. Since the observed both-mapped count is zero, the two 883-row sets are disjoint for this run; their sum equals the 1,766 exactly-one-endpoint rows.
+
+Representative exactly-one-mapped rows were observed, for example:
+
+- `9606.ENSP00000009105` — `9606.ENSP00000363412`, combined score 173
+- `9606.ENSP00000188312` — `9606.ENSP00000481091`, combined score 365
+- `9606.ENSP00000215829` — `9606.ENSP00000491117`, combined score 292
+
+No both-mapped examples exist because no row satisfied that predicate.
+
+### 10.4 Confidence distribution
+
+The observed `combined_score` distribution across all raw rows is:
+
+| Combined score | Raw source rows |
+|---|---:|
+| 0–399 | 8,673,606 |
+| 400–699 | 1,586,720 |
+| 700–899 | 315,040 |
+| 900–1000 | 250,688 |
+| **700–1000 total** | **565,728** |
+
+All four confidence bands for rows with both endpoints in the exact mapped set are zero, because the both-mapped endpoint count is already zero.
+
+This establishes that the confidence threshold of 700 is not the earliest cause of the zero-edge result. There are 565,728 raw rows with combined score >=700, but none has both endpoints in the mapped cohort set. Lowering the threshold alone therefore cannot create an eligible edge in this pinned run.
+
+### 10.5 Root cause and interpretation
+
+**Proven root cause for the pinned run:** endpoint identity/crosswalk coverage is insufficient to form even one within-cohort source pair. Exactly 1,766 raw rows touch one of the three mapped proteins, but every such row has its other endpoint outside the exact mapped set. No raw source pair has both endpoints mapped.
+
+This explains the existing crawler counters:
+
+- `out_of_cohort=1,766` matches the independently measured exactly-one-mapped source-row count.
+- `unique_edges=0` and `accepted=0` are consistent with zero both-mapped pairs.
+- The quality report's zero confidence bands are scoped to interactions that reached the both-endpoints-mapped processing stage; they do **not** mean that all raw STRING scores are zero.
+- The absence of a validated-interactions manifest artifact is consistent with there being no accepted interactions to publish.
+
+This is a cohort mapping-coverage limitation, not evidence that the three proteins have no biological interactions. STRING functional association must also not be interpreted automatically as direct physical binding.
+
+### 10.6 Scope and decision
+
+The evidence supports preserving the historical PP-14 result and current policy. Do not lower the threshold, broaden alias matching, infer identities from gene symbols or sequence similarity, use raw STRING links as PP-19 input, or synthesize PPI edges.
+
+Any future work to improve cohort mapping coverage or expand the cohort is a separate proposal requiring its own review and explicit approval. No crawler rerun, source-policy change, database write, MinIO write, or staging operation was performed as part of this follow-up.
+
+### 10.7 Correction to the first runbook's raw-file inspection
+
+The initial runbook's raw-artifact discovery loop filtered manifest records by `metadata.artifact_name`. The two raw manifest records instead identify their resources through `metadata.resource` (for example, `protein.aliases` and `protein.links.detailed`), so that loop did not print raw headers or row counts. The initial audit therefore verified raw artifact integrity but did not inspect their tabular payloads. The follow-up analysis above used the local raw files, re-verified their exact SHA-256 values, and directly inspected the detailed-links header and row counts. This correction supersedes any implication that the first runbook had already completed raw tabular inspection.
