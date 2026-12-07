@@ -16,7 +16,9 @@ EXPECTED_TAXON_ID = "9606"
 IDENTITY_METHOD = "string_crosswalk_to_primary_uniprot_uuid_v1"
 
 
-def _load_verified_snapshot(snapshot_path: Path, manifest_path: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def _load_verified_snapshot(
+    snapshot_path: Path, manifest_path: Path
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Load a pinned local snapshot and fail closed on manifest/integrity mismatches."""
     payload = snapshot_path.read_bytes()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -197,7 +199,12 @@ def run_canonical_association_staging(
         reason = (
             when(col("mapping_status").isNull(), lit("INVALID_CROSSWALK_RECORD"))
             .when(col("mapping_status") == lit("ambiguous"), lit("SOURCE_MAPPING_AMBIGUOUS"))
-            .when(~is_mapped, when(col("reason_code").isNotNull(), col("reason_code")).otherwise(lit("SOURCE_MAPPING_UNRESOLVED")))
+            .when(
+                ~is_mapped,
+                when(col("reason_code").isNotNull(), col("reason_code")).otherwise(
+                    lit("SOURCE_MAPPING_UNRESOLVED")
+                ),
+            )
             .when(col("primary_mapping_count").isNull(), lit("PRIMARY_UNIPROT_MAPPING_NOT_FOUND"))
             .when(col("primary_mapping_count") > 1, lit("PRIMARY_UNIPROT_MAPPING_NOT_UNIQUE"))
             .when(
@@ -205,8 +212,14 @@ def run_canonical_association_staging(
                 | (col("_primary.mapping_status") != lit("resolved")),
                 lit("PRIMARY_UNIPROT_MAPPING_NOT_RESOLVED"),
             )
-            .when(col("_primary.protein_id").isNull(), lit("PRIMARY_UNIPROT_MAPPING_NOT_RESOLVED"))
-            .when(col("_primary.protein_canonical_accession").isNull(), lit("CANONICAL_PROTEIN_NOT_FOUND"))
+            .when(
+                col("_primary.protein_id").isNull(),
+                lit("PRIMARY_UNIPROT_MAPPING_NOT_RESOLVED"),
+            )
+            .when(
+                col("_primary.protein_canonical_accession").isNull(),
+                lit("CANONICAL_PROTEIN_NOT_FOUND"),
+            )
             .when(
                 col("_primary.protein_canonical_accession") != col("uniprot_accession"),
                 lit("CANONICAL_ACCESSION_MISMATCH"),
@@ -216,7 +229,10 @@ def run_canonical_association_staging(
                 | (col("_primary.organism_id") != lit(EXPECTED_TAXON_ID)),
                 lit("TAXON_MISMATCH"),
             )
-            .when(col("taxon_id").isNull() | (col("taxon_id") != lit(9606)), lit("TAXON_MISMATCH"))
+            .when(
+                col("taxon_id").isNull() | (col("taxon_id") != lit(9606)),
+                lit("TAXON_MISMATCH"),
+            )
             .when(
                 col("source_version") != lit("12.5"),
                 lit("SOURCE_VERSION_MISMATCH"),
@@ -226,7 +242,10 @@ def run_canonical_association_staging(
                 | (col("protein_id") != col("_primary.protein_id")),
                 lit("CANONICAL_UUID_CONFLICT"),
             )
-            .when(col("string_ids").isNull() | (size(col("string_ids")) < 1), lit("INVALID_CROSSWALK_RECORD"))
+            .when(
+                col("string_ids").isNull() | (size(col("string_ids")) < 1),
+                lit("INVALID_CROSSWALK_RECORD"),
+            )
             .otherwise(lit("ACCEPTED_EXACT_UNIPROT_UUID_BRIDGE"))
         )
         decisions = (
