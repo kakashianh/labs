@@ -19,6 +19,8 @@ def _load_verified_snapshot(snapshot_path: Path, manifest_path: Path) -> tuple[l
     """Load a pinned local snapshot and fail closed on manifest/integrity mismatches."""
     payload = snapshot_path.read_bytes()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict):
+        raise ValueError("Primary UniProt snapshot manifest must be a JSON object")
     checksum = hashlib.sha256(payload).hexdigest()
     if manifest.get("schema_version") != EXPECTED_SNAPSHOT_SCHEMA:
         raise ValueError("Unsupported primary UniProt snapshot schema")
@@ -40,6 +42,8 @@ def _load_verified_snapshot(snapshot_path: Path, manifest_path: Path) -> tuple[l
     if manifest.get("row_count") != len(records):
         raise ValueError("Primary UniProt snapshot row-count mismatch")
     for row in records:
+        if not isinstance(row, dict):
+            raise ValueError("Primary UniProt snapshot rows must be JSON objects")
         if (
             str(row.get("source", "")).lower() != PRIMARY_SOURCE
             or str(row.get("source_version")) != PRIMARY_SOURCE_VERSION
@@ -145,9 +149,13 @@ def run_canonical_association_staging(
 
         # The cohort is deliberately bounded and ordered before applying the limit.
         lineage_mismatch = crosswalk.filter(
-            (col("source_manifest_uri") != lit(pp17_summary["manifest_uri"]))
+            col("source_manifest_uri").isNull()
+            | (col("source_manifest_uri") != lit(pp17_summary["manifest_uri"]))
+            | col("source_manifest_sha256").isNull()
             | (col("source_manifest_sha256") != lit(pp17_summary["manifest_sha256"]))
+            | col("source_artifact_uri").isNull()
             | (col("source_artifact_uri") != lit(pp17_crosswalk["uri"]))
+            | col("source_artifact_sha256").isNull()
             | (col("source_artifact_sha256") != lit(pp17_crosswalk["checksum"]))
         )
         if lineage_mismatch.limit(1).count():
