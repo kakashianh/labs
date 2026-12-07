@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 PRIMARY_SOURCE = "uniprot"
 PRIMARY_SOURCE_VERSION = "2026_04"
@@ -51,6 +52,13 @@ def _load_verified_snapshot(snapshot_path: Path, manifest_path: Path) -> tuple[l
             or not row.get("source_id")
         ):
             raise ValueError("Primary UniProt snapshot contains an invalid identity row")
+        if row.get("mapping_status") == "resolved":
+            try:
+                UUID(str(row.get("protein_id")))
+            except (ValueError, TypeError, AttributeError) as exc:
+                raise ValueError(
+                    "Resolved primary UniProt mapping has an invalid canonical UUID"
+                ) from exc
     return records, manifest
 
 
