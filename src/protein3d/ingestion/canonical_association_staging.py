@@ -298,6 +298,62 @@ def run_canonical_association_staging(
             .orderBy("uniprot_accession", "decision_reason_code")
         )
 
+        duplicate_candidates = (
+            decisions.filter(col("decision_status") == lit("accepted"))
+            .withColumn("_candidate_source_id", explode(col("string_ids")))
+        )
+        duplicate_keys = (
+            duplicate_candidates.groupBy(
+                "source",
+                "_candidate_source_id",
+                "source_version",
+                "resolved_protein_id",
+            )
+            .count()
+            .filter(col("count") > 1)
+        )
+        duplicate_count = duplicate_keys.count()
+        duplicate_accessions = (
+            duplicate_candidates.join(
+                duplicate_keys.select(
+                    "source",
+                    "_candidate_source_id",
+                    "source_version",
+                    "resolved_protein_id",
+                ),
+                on=[
+                    "source",
+                    "_candidate_source_id",
+                    "source_version",
+                    "resolved_protein_id",
+                ],
+                how="inner",
+            )
+            .select("uniprot_accession")
+            .distinct()
+            .withColumn("_duplicate_association", lit(True))
+        )
+        decisions = (
+            decisions.join(duplicate_accessions, on="uniprot_accession", how="left")
+            .withColumn(
+                "decision_reason_code",
+                when(
+                    col("_duplicate_association").isNotNull(),
+                    lit("DUPLICATE_ASSOCIATION_KEY"),
+                ).otherwise(col("decision_reason_code")),
+            )
+            .withColumn(
+                "decision_status",
+                when(col("_duplicate_association").isNotNull(), lit("unresolved"))
+                .otherwise(col("decision_status")),
+            )
+            .withColumn(
+                "resolved_protein_id",
+                when(col("_duplicate_association").isNotNull(), lit(None).cast(StringType()))
+                .otherwise(col("resolved_protein_id")),
+            )
+            .drop("_duplicate_association")
+        )
         accepted = (
             decisions.filter(col("decision_status") == lit("accepted"))
             .withColumn("source_id", explode(col("string_ids")))
@@ -326,16 +382,6 @@ def run_canonical_association_staging(
             )
             .orderBy("source_id", "protein_id")
         )
-        duplicate_keys = (
-            accepted.groupBy("source", "source_id", "source_version", "protein_id")
-            .count()
-            .filter(col("count") > 1)
-        )
-        duplicate_count = duplicate_keys.count()
-        if duplicate_count:
-            raise ValueError(
-                f"Duplicate canonical association keys detected: {duplicate_count}"
-            )
 
         output_dir.mkdir(parents=True, exist_ok=True)
         association_path = output_dir / "canonical-source-associations"
