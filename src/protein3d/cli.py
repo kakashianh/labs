@@ -159,6 +159,31 @@ def build_parser() -> argparse.ArgumentParser:
     spark_ingest.add_argument("--sample-limit", type=int, default=10)
     spark_ingest.add_argument("--output-dir", type=Path, default=Path("data/processed/pp17"))
 
+    canonical_stage = commands.add_parser(
+        "canonical-association-stage",
+        help="reconcile PP-17 STRING crosswalk rows to existing canonical protein UUIDs",
+    )
+    canonical_stage.add_argument(
+        "--crosswalk-dir",
+        type=Path,
+        required=True,
+        help="PP-17 string-crosswalk Parquet staging directory",
+    )
+    canonical_stage.add_argument(
+        "--mapping-snapshot",
+        type=Path,
+        default=Path("data/cache/pp18/primary-uniprot-mappings.jsonl"),
+    )
+    canonical_stage.add_argument(
+        "--mapping-manifest",
+        type=Path,
+        default=Path("data/cache/pp18/primary-uniprot-mappings.manifest.json"),
+    )
+    canonical_stage.add_argument("--sample-limit", type=int, default=10)
+    canonical_stage.add_argument(
+        "--output-dir", type=Path, default=Path("data/processed/pp18")
+    )
+
     return parser
 
 
@@ -193,6 +218,14 @@ def main() -> int:
         return _run_spark_ingest(
             args.manifest_uri,
             args.expected_manifest_sha256,
+            args.sample_limit,
+            args.output_dir,
+        )
+    if args.command == "canonical-association-stage":
+        return _run_canonical_association_stage(
+            args.crosswalk_dir,
+            args.mapping_snapshot,
+            args.mapping_manifest,
             args.sample_limit,
             args.output_dir,
         )
@@ -480,6 +513,38 @@ def _run_string_identity_validate(
         return 3
     finally:
         engine.dispose()
+
+
+def _run_canonical_association_stage(
+    crosswalk_dir: Path,
+    snapshot_path: Path,
+    snapshot_manifest_path: Path,
+    sample_limit: int,
+    output_dir: Path,
+) -> int:
+    from protein3d.ingestion.canonical_association_staging import (
+        run_canonical_association_staging,
+    )
+
+    try:
+        summary = run_canonical_association_staging(
+            crosswalk_dir=crosswalk_dir,
+            snapshot_path=snapshot_path,
+            snapshot_manifest_path=snapshot_manifest_path,
+            output_dir=output_dir,
+            sample_limit=sample_limit,
+        )
+        print(
+            "PP-18 canonical association staging finished: "
+            f"input_rows={summary['input_crosswalk_rows']}, "
+            f"accepted={summary['accepted_association_rows']}, "
+            f"unresolved={summary['unresolved_decision_rows']}, "
+            f"output_dir={output_dir}"
+        )
+        return 0
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"PP-18 canonical association staging failed: {type(exc).__name__}: {exc}")
+        return 3
 
 
 def _run_spark_ingest(
