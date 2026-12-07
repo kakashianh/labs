@@ -64,6 +64,23 @@ def run_canonical_association_staging(
     snapshot_rows, snapshot_manifest = _load_verified_snapshot(
         snapshot_path, snapshot_manifest_path
     )
+    snapshot_manifest_sha256 = hashlib.sha256(
+        snapshot_manifest_path.read_bytes()
+    ).hexdigest()
+    pp17_summary_path = crosswalk_dir.parent / "pp17-quality-summary.json"
+    if not pp17_summary_path.is_file():
+        raise ValueError(f"Missing PP-17 staging quality summary: {pp17_summary_path}")
+    pp17_summary = json.loads(pp17_summary_path.read_text(encoding="utf-8"))
+    pp17_crosswalk = pp17_summary.get("artifacts", {}).get("crosswalk", {})
+    if (
+        pp17_summary.get("pipeline") != "PP-17"
+        or not pp17_summary.get("manifest_uri")
+        or len(str(pp17_summary.get("manifest_sha256", ""))) != 64
+        or pp17_crosswalk.get("status") != "validated"
+        or not pp17_crosswalk.get("uri")
+        or len(str(pp17_crosswalk.get("checksum", ""))) != 64
+    ):
+        raise ValueError("PP-17 quality summary does not contain verified crosswalk lineage")
 
     try:
         from pyspark.sql import SparkSession
@@ -127,6 +144,14 @@ def run_canonical_association_staging(
             raise ValueError(f"PP-17 crosswalk is missing columns: {','.join(missing)}")
 
         # The cohort is deliberately bounded and ordered before applying the limit.
+        lineage_mismatch = crosswalk.filter(
+            (col("source_manifest_uri") != lit(pp17_summary["manifest_uri"]))
+            | (col("source_manifest_sha256") != lit(pp17_summary["manifest_sha256"]))
+            | (col("source_artifact_uri") != lit(pp17_crosswalk["uri"]))
+            | (col("source_artifact_sha256") != lit(pp17_crosswalk["checksum"]))
+        )
+        if lineage_mismatch.limit(1).count():
+            raise ValueError("PP-17 crosswalk row lineage does not match its quality summary")
         crosswalk = (
             crosswalk.orderBy("uniprot_accession", "protein_id", "mapping_status")
             .limit(sample_limit)
@@ -224,6 +249,7 @@ def run_canonical_association_staging(
                 "identity_method",
                 "mapping_snapshot_version",
                 "mapping_snapshot_sha256",
+                "mapping_snapshot_manifest_sha256",
                 "mapping_snapshot_manifest",
                 "source_manifest_uri",
                 "source_manifest_sha256",
@@ -298,7 +324,12 @@ def run_canonical_association_staging(
             "string_source_version": "12.5",
             "primary_uniprot_source_version": PRIMARY_SOURCE_VERSION,
             "mapping_snapshot_sha256": snapshot_manifest["snapshot_sha256"],
+            "mapping_snapshot_manifest_sha256": snapshot_manifest_sha256,
             "mapping_snapshot_manifest": str(snapshot_manifest_path),
+            "pp17_manifest_uri": pp17_summary["manifest_uri"],
+            "pp17_manifest_sha256": pp17_summary["manifest_sha256"],
+            "pp17_crosswalk_artifact_uri": pp17_crosswalk["uri"],
+            "pp17_crosswalk_artifact_sha256": pp17_crosswalk["checksum"],
             "mapping_snapshot_schema_version": snapshot_manifest["schema_version"],
             "crosswalk_staging_dir": str(crosswalk_dir),
             "outputs": {
