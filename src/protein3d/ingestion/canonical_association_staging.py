@@ -232,6 +232,9 @@ def run_canonical_association_staging(
             .withColumn("source", lit("string"))
             .withColumn("mapping_snapshot_version", lit(PRIMARY_SOURCE_VERSION))
             .withColumn("mapping_snapshot_sha256", lit(snapshot_manifest["snapshot_sha256"]))
+            .withColumn(
+                "mapping_snapshot_manifest_sha256", lit(snapshot_manifest_sha256)
+            )
             .withColumn("mapping_snapshot_manifest", lit(str(snapshot_manifest_path)))
             .withColumn("identity_method", lit(IDENTITY_METHOD))
             .select(
@@ -283,6 +286,7 @@ def run_canonical_association_staging(
                 "source_schema_version",
                 "mapping_snapshot_version",
                 "mapping_snapshot_sha256",
+                "mapping_snapshot_manifest_sha256",
                 "mapping_snapshot_manifest",
             )
             .orderBy("source_id", "protein_id")
