@@ -119,3 +119,14 @@ def test_preserves_unresolved_snapshot_rows_for_reconciliation(tmp_path: Path) -
     assert len(rows) == 1
     assert rows[0]["mapping_status"] == "unresolved"
     assert rows[0]["protein_id"] is None
+
+
+
+def test_rejects_invalid_uuid_for_resolved_mapping(tmp_path: Path) -> None:
+    snapshot, manifest = _write_snapshot(
+        tmp_path,
+        [_row(protein_id="not-a-uuid")],
+    )
+
+    with pytest.raises(ValueError, match="invalid canonical UUID"):
+        _load_verified_snapshot(snapshot, manifest)
