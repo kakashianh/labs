@@ -1,0 +1,288 @@
+"""PP-18 exact reconciliation from PP-17 STRING staging to canonical protein UUIDs."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+PRIMARY_SOURCE = "uniprot"
+PRIMARY_SOURCE_VERSION = "2026_04"
+EXPECTED_QUERY_CONTRACT = "primary_uniprot_mapping_to_canonical_protein_v1"
+EXPECTED_SNAPSHOT_SCHEMA = "pp18-primary-uniprot-mapping-snapshot-1.0"
+EXPECTED_TAXON_ID = "9606"
+IDENTITY_METHOD = "string_crosswalk_to_primary_uniprot_uuid_v1"
+
+
+def _load_verified_snapshot(snapshot_path: Path, manifest_path: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Load a pinned local snapshot and fail closed on manifest/integrity mismatches."""
+    payload = snapshot_path.read_bytes()
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    checksum = hashlib.sha256(payload).hexdigest()
+    if manifest.get("schema_version") != EXPECTED_SNAPSHOT_SCHEMA:
+        raise ValueError("Unsupported primary UniProt snapshot schema")
+    if manifest.get("query_contract") != EXPECTED_QUERY_CONTRACT:
+        raise ValueError("Unexpected primary UniProt snapshot query contract")
+    if str(manifest.get("source", "")).lower() != PRIMARY_SOURCE:
+        raise ValueError("Snapshot source must be primary UniProt")
+    if str(manifest.get("source_version")) != PRIMARY_SOURCE_VERSION:
+        raise ValueError("Unsupported primary UniProt source version")
+    if manifest.get("snapshot_sha256") != checksum:
+        raise ValueError("Primary UniProt snapshot SHA-256 mismatch")
+    if manifest.get("snapshot_size_bytes") != len(payload):
+        raise ValueError("Primary UniProt snapshot size mismatch")
+    records = [
+        json.loads(line)
+        for line in payload.decode("utf-8").splitlines()
+        if line.strip()
+    ]
+    if manifest.get("row_count") != len(records):
+        raise ValueError("Primary UniProt snapshot row-count mismatch")
+    for row in records:
+        if (
+            str(row.get("source", "")).lower() != PRIMARY_SOURCE
+            or str(row.get("source_version")) != PRIMARY_SOURCE_VERSION
+            or row.get("mapping_status") != "resolved"
+            or not row.get("source_id")
+            or not row.get("protein_id")
+            or str(row.get("organism_id", "")).strip() != EXPECTED_TAXON_ID
+            or row.get("source_id") != row.get("protein_canonical_accession")
+        ):
+            raise ValueError("Primary UniProt snapshot contains an invalid identity row")
+    return records, manifest
+
+
+def run_canonical_association_staging(
+    *,
+    crosswalk_dir: Path,
+    snapshot_path: Path,
+    snapshot_manifest_path: Path,
+    output_dir: Path,
+    sample_limit: int = 10,
+) -> dict[str, Any]:
+    """Reconcile PP-17 crosswalk Parquet using a checksum-pinned primary UniProt snapshot."""
+    if sample_limit < 1 or sample_limit > 10_000:
+        raise ValueError("sample_limit must be between 1 and 10000")
+    snapshot_rows, snapshot_manifest = _load_verified_snapshot(
+        snapshot_path, snapshot_manifest_path
+    )
+
+    try:
+        from pyspark.sql import SparkSession
+        from pyspark.sql.functions import (
+            col,
+            collect_list,
+            count,
+            element_at,
+            explode,
+            lit,
+            size,
+            struct,
+            when,
+        )
+        from pyspark.sql.types import (
+            StringType,
+            StructField,
+            StructType,
+        )
+    except ImportError as exc:
+        raise RuntimeError(
+            "PySpark is not installed. Install the optional runtime with: uv sync --extra spark"
+        ) from exc
+
+    snapshot_schema = StructType(
+        [
+            StructField("source", StringType(), False),
+            StructField("source_version", StringType(), False),
+            StructField("source_id", StringType(), False),
+            StructField("mapping_status", StringType(), False),
+            StructField("protein_id", StringType(), False),
+            StructField("protein_canonical_accession", StringType(), False),
+            StructField("organism_id", StringType(), False),
+            StructField("mapping_evidence", StringType(), True),
+        ]
+    )
+    spark = (
+        SparkSession.builder.master("local[*]")
+        .appName("protein3d-pp18-canonical-associations")
+        .config("spark.ui.enabled", "false")
+        .getOrCreate()
+    )
+    try:
+        crosswalk = spark.read.parquet(str(crosswalk_dir))
+        required_columns = {
+            "mapping_status",
+            "protein_id",
+            "reason_code",
+            "string_ids",
+            "taxon_id",
+            "uniprot_accession",
+            "source_manifest_uri",
+            "source_manifest_sha256",
+            "source_artifact_uri",
+            "source_artifact_sha256",
+            "source_schema_version",
+            "source_version",
+        }
+        missing = sorted(required_columns.difference(crosswalk.columns))
+        if missing:
+            raise ValueError(f"PP-17 crosswalk is missing columns: {','.join(missing)}")
+
+        # The cohort is deliberately bounded and ordered before applying the limit.
+        crosswalk = (
+            crosswalk.orderBy("uniprot_accession", "protein_id", "mapping_status")
+            .limit(sample_limit)
+        )
+        mappings = spark.createDataFrame(snapshot_rows, schema=snapshot_schema)
+        mapping_groups = mappings.groupBy("source_id").agg(
+            count(lit(1)).alias("primary_mapping_count"),
+            collect_list(
+                struct(
+                    col("mapping_status").alias("mapping_status"),
+                    col("protein_id").alias("protein_id"),
+                    col("protein_canonical_accession").alias("protein_canonical_accession"),
+                    col("organism_id").alias("organism_id"),
+                    col("mapping_evidence").alias("mapping_evidence"),
+                )
+            ).alias("primary_mappings"),
+        )
+        joined = crosswalk.join(
+            mapping_groups,
+            crosswalk.uniprot_accession == mapping_groups.source_id,
+            "left",
+        )
+        joined = joined.withColumn(
+            "_primary", element_at(col("primary_mappings"), 1)
+        )
+        is_mapped = col("mapping_status") == lit("mapped")
+        reason = (
+            when(~is_mapped & (col("mapping_status") == lit("ambiguous")), lit("SOURCE_MAPPING_AMBIGUOUS"))
+            .when(~is_mapped, when(col("reason_code").isNotNull(), col("reason_code")).otherwise(lit("SOURCE_MAPPING_UNRESOLVED")))
+            .when(col("primary_mapping_count").isNull(), lit("PRIMARY_UNIPROT_MAPPING_NOT_FOUND"))
+            .when(col("primary_mapping_count") > 1, lit("PRIMARY_UNIPROT_MAPPING_NOT_UNIQUE"))
+            .when(col("_primary.mapping_status") != lit("resolved"), lit("PRIMARY_UNIPROT_MAPPING_NOT_RESOLVED"))
+            .when(col("_primary.protein_id").isNull(), lit("PRIMARY_UNIPROT_MAPPING_NOT_RESOLVED"))
+            .when(col("_primary.protein_canonical_accession").isNull(), lit("CANONICAL_PROTEIN_NOT_FOUND"))
+            .when(col("_primary.organism_id") != lit(EXPECTED_TAXON_ID), lit("TAXON_MISMATCH"))
+            .when(col("taxon_id") != lit(9606), lit("TAXON_MISMATCH"))
+            .when(col("protein_id") != col("_primary.protein_id"), lit("CANONICAL_UUID_CONFLICT"))
+            .when(size(col("string_ids")) < 1, lit("INVALID_CROSSWALK_RECORD"))
+            .otherwise(lit("ACCEPTED_EXACT_UNIPROT_UUID_BRIDGE"))
+        )
+        decisions = (
+            joined.withColumn("decision_reason_code", reason)
+            .withColumn(
+                "decision_status",
+                when(
+                    col("decision_reason_code") == lit("ACCEPTED_EXACT_UNIPROT_UUID_BRIDGE"),
+                    lit("accepted"),
+                ).otherwise(lit("unresolved")),
+            )
+            .withColumn("resolved_protein_id", col("_primary.protein_id"))
+            .withColumn("source", lit("string"))
+            .withColumn("mapping_snapshot_version", lit(PRIMARY_SOURCE_VERSION))
+            .withColumn("mapping_snapshot_sha256", lit(snapshot_manifest["snapshot_sha256"]))
+            .withColumn("mapping_snapshot_manifest", lit(str(snapshot_manifest_path)))
+            .withColumn("identity_method", lit(IDENTITY_METHOD))
+            .select(
+                "uniprot_accession",
+                "string_ids",
+                "mapping_status",
+                "reason_code",
+                "taxon_id",
+                "protein_id",
+                "resolved_protein_id",
+                "decision_status",
+                "decision_reason_code",
+                "source",
+                "source_version",
+                "identity_method",
+                "mapping_snapshot_version",
+                "mapping_snapshot_sha256",
+                "mapping_snapshot_manifest",
+                "source_manifest_uri",
+                "source_manifest_sha256",
+                "source_artifact_uri",
+                "source_artifact_sha256",
+                "source_schema_version",
+            )
+            .orderBy("uniprot_accession", "decision_reason_code")
+        )
+
+        accepted = (
+            decisions.filter(col("decision_status") == lit("accepted"))
+            .withColumn("source_id", explode(col("string_ids")))
+            .select(
+                col("resolved_protein_id").alias("protein_id"),
+                "source",
+                "source_id",
+                "source_version",
+                "uniprot_accession",
+                "mapping_status",
+                "taxon_id",
+                "identity_method",
+                lit("Exact STRING crosswalk accession → primary UniProt mapping → existing canonical protein UUID").alias("mapping_evidence"),
+                "source_manifest_uri",
+                "source_manifest_sha256",
+                "source_artifact_uri",
+                "source_artifact_sha256",
+                "source_schema_version",
+                "mapping_snapshot_version",
+                "mapping_snapshot_sha256",
+                "mapping_snapshot_manifest",
+            )
+            .orderBy("source_id", "protein_id")
+        )
+        duplicate_keys = (
+            accepted.groupBy("source", "source_id", "source_version", "protein_id")
+            .count()
+            .filter(col("count") > 1)
+        )
+        duplicate_count = duplicate_keys.count()
+        if duplicate_count:
+            raise ValueError(
+                f"Duplicate canonical association keys detected: {duplicate_count}"
+            )
+
+        output_dir.mkdir(parents=True, exist_ok=True)
+        association_path = output_dir / "canonical-source-associations"
+        decision_path = output_dir / "canonical-association-decisions"
+        accepted.write.mode("overwrite").parquet(str(association_path))
+        decisions.write.mode("overwrite").parquet(str(decision_path))
+
+        total = decisions.count()
+        accepted_count = accepted.count()
+        reason_counts = {
+            row["decision_reason_code"]: row["count"]
+            for row in decisions.groupBy("decision_reason_code").count().collect()
+        }
+        quality = {
+            "pipeline": "PP-18",
+            "identity_method": IDENTITY_METHOD,
+            "input_crosswalk_rows": total,
+            "accepted_association_rows": accepted_count,
+            "unresolved_decision_rows": total - decisions.filter(
+                col("decision_status") == lit("accepted")
+            ).count(),
+            "distinct_canonical_protein_ids": accepted.select("protein_id").distinct().count(),
+            "duplicate_association_keys": duplicate_count,
+            "decision_reason_counts": dict(sorted(reason_counts.items())),
+            "string_source_version": "12.5",
+            "primary_uniprot_source_version": PRIMARY_SOURCE_VERSION,
+            "mapping_snapshot_sha256": snapshot_manifest["snapshot_sha256"],
+            "mapping_snapshot_manifest": str(snapshot_manifest_path),
+            "mapping_snapshot_schema_version": snapshot_manifest["schema_version"],
+            "crosswalk_staging_dir": str(crosswalk_dir),
+            "outputs": {
+                "canonical_source_associations": str(association_path),
+                "canonical_association_decisions": str(decision_path),
+            },
+        }
+        (output_dir / "pp18-quality-summary.json").write_text(
+            json.dumps(quality, sort_keys=True, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        return quality
+    finally:
+        spark.stop()
