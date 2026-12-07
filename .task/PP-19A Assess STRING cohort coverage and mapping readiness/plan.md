@@ -133,3 +133,42 @@ The analysis must distinguish node mapping coverage from edge co-coverage. A hig
 ## 9. Completion notes
 
 Record the executed cohort scenarios, exact commands, report/log paths, source and cohort checksums, mapping and co-coverage metrics, deviations, and the decision for any separately approved follow-up.
+
+## 10. Step 3A/3B — Local source availability and expanded inventory gate
+
+### Purpose and current finding
+
+The first Step 3 audit verified the pinned PP-18 snapshot as baseline-only (10 rows) and found zero reference-proteome candidates using filename-based discovery. This is evidence that the source was not found by that filter; it is **not** proof that a differently named or differently formatted local snapshot does not exist.
+
+Before expanded mapping or Step 4, perform a broader local-only inventory. The main plan is the authoritative runbook; do not create a separate step file for this work.
+
+### Required audit procedure
+
+- [ ] Inventory files recursively under existing repository data roots, including `data/cache/`, `data/evidence/`, `data/raw/`, and relevant other `data/` subdirectories. Do not limit discovery to filenames containing “UniProt”, “proteome”, “9606”, or “UP000005640”.
+- [ ] Record each candidate's path, file signature/type, byte size, modification time, and SHA-256. Do not treat filename alone as evidence.
+- [ ] Identify plausible JSON/JSONL, TSV/CSV, XML, text, compressed, and Parquet sources using directory context, file signatures, metadata, and content. Inspect candidates read-only with existing dependencies; do not decompress to disk, convert, rewrite, or create artifacts.
+- [ ] Search candidate metadata/content for exact reference proteome `UP000005640`, taxon `9606`, human organism, source release/version, and export/retrieval metadata. If content cannot safely or completely be inspected, classify it as unverified.
+- [ ] For each plausible reference-proteome candidate, report actual schema field names, canonical accession field, total records, unique accessions, duplicates, isoforms, missing/invalid accessions, taxon conflicts, and eligible unique canonical accessions.
+- [ ] Require content/metadata to establish both `UP000005640` and taxon `9606`, and at least 500 eligible unique canonical accessions. Filename matches without this evidence are not accepted.
+- [ ] Reverify PP-18 snapshot SHA-256 `3d51e64c4b2a390ebf536e5eb79741a563af67d583b5abfe38593e30e92ce44a`, size 3,400 bytes, 10 rows, schema `pp18-primary-uniprot-mapping-snapshot-1.0`, contract `primary_uniprot_mapping_to_canonical_protein_v1`, source `uniprot`, source version `2026_04`, and read-only export metadata. Its status remains `VERIFIED_BASELINE_ONLY`.
+- [ ] Inventory any other local mapping evidence separately. PP-17 STRING crosswalk, PP-14 Ensembl crosswalk, STRING aliases, and STRING node IDs are not substitutes for approved exact UniProt-to-canonical-UUID mapping evidence.
+- [ ] Expanded exact mapping coverage remains `UNKNOWN` unless independent evidence proves exact accession-to-canonical-UUID associations, uniqueness, UUID integrity, source/version, contract, and checksum lineage.
+- [ ] Database mapping coverage is `NOT ASSESSED` in this audit. No PostgreSQL query is included or implied.
+- [ ] Report four independent statuses: `REFERENCE_PROTEOME=VERIFIED|MISSING|BLOCKED_UNVERIFIED`; `ELIGIBLE_POPULATION=PASS_500|BLOCKED_BELOW_500|UNKNOWN`; `EXPANDED_EXACT_MAPPING=VERIFIED|MISSING|UNKNOWN`; `STEP3_READINESS=READY_FOR_SEPARATELY_APPROVED_STEP4|BLOCKED`.
+- [ ] Do not report READY unless both the approved reference-proteome population and required expanded exact mapping evidence are independently verified. Otherwise stop before cohort materialization and Step 4.
+
+### Execution and safety contract
+
+This audit is local-only and read-only. No network, download, crawler, PostgreSQL, MinIO, cache mutation, cohort generation, Spark staging, artifact publication, or PPI edge creation. Any acquisition, refresh, database read, mapping expansion, or artifact write requires separate explicit approval.
+
+Run terminal checks as one grouped command from the repository root. Use `set -o pipefail`, put `set -Eeuo pipefail` inside the logged subshell, capture `STATUS=${PIPESTATUS[0]}` immediately after the `tee` pipeline, and write logs under `data/reports/` (never `/tmp`). Emit a real numeric `COMMAND_EXIT_STATUS`; never print the literal shell expression or allow a later successful command to mask an earlier failure. Preserve unrelated untracked files, including `pp19a-step1-location-diagnostics.log`.
+
+### Step 3A/3B acceptance criteria
+
+- [ ] Inventory is broader than filename matching and reports all plausible local candidates.
+- [ ] Reference-proteome identity, taxon, schema, release, checksum, and eligible population are content/metadata verified.
+- [ ] The 500-accession eligibility gate is explicit and fail-closed.
+- [ ] PP-18 remains explicitly baseline-only; expanded mapping is independently evidenced or remains UNKNOWN/MISSING.
+- [ ] No database/object-store/network access or source mutation occurs.
+- [ ] PP-19 remains BLOCKED unless every upstream evidence gate is independently satisfied.
+
