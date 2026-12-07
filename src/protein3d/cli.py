@@ -180,9 +180,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path("data/cache/pp18/primary-uniprot-mappings.manifest.json"),
     )
     canonical_stage.add_argument("--sample-limit", type=int, default=10)
-    canonical_stage.add_argument(
-        "--output-dir", type=Path, default=Path("data/processed/pp18")
-    )
+    canonical_stage.add_argument("--output-dir", type=Path, default=Path("data/processed/pp18"))
 
     return parser
 
