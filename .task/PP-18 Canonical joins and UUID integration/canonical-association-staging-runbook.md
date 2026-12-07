@@ -37,7 +37,7 @@ STATUS=${PIPESTATUS[0]}
 printf 'COMMAND_EXIT_STATUS=%s\n' "$STATUS" | tee -a "$LOG"
 ```
 
-The command intentionally does not call `exit`; inspect `COMMAND_EXIT_STATUS` in the log.
+The command intentionally does not call `exit`; inspect `COMMAND_EXIT_STATUS` in the log. It also requires the PP-17 quarantine Parquet directory to exist and contain zero rows. A missing quarantine dataset or any quarantined row stops PP-18 rather than silently dropping source observations.
 
 ## Outputs
 
