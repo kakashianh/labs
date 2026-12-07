@@ -161,6 +161,10 @@ def run_canonical_association_staging(
             .when(col("_primary.mapping_status") != lit("resolved"), lit("PRIMARY_UNIPROT_MAPPING_NOT_RESOLVED"))
             .when(col("_primary.protein_id").isNull(), lit("PRIMARY_UNIPROT_MAPPING_NOT_RESOLVED"))
             .when(col("_primary.protein_canonical_accession").isNull(), lit("CANONICAL_PROTEIN_NOT_FOUND"))
+            .when(
+                col("_primary.protein_canonical_accession") != col("uniprot_accession"),
+                lit("CANONICAL_ACCESSION_MISMATCH"),
+            )
             .when(col("_primary.organism_id") != lit(EXPECTED_TAXON_ID), lit("TAXON_MISMATCH"))
             .when(col("taxon_id") != lit(9606), lit("TAXON_MISMATCH"))
             .when(col("protein_id") != col("_primary.protein_id"), lit("CANONICAL_UUID_CONFLICT"))
