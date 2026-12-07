@@ -43,11 +43,8 @@ def _load_verified_snapshot(snapshot_path: Path, manifest_path: Path) -> tuple[l
         if (
             str(row.get("source", "")).lower() != PRIMARY_SOURCE
             or str(row.get("source_version")) != PRIMARY_SOURCE_VERSION
-            or row.get("mapping_status") != "resolved"
+            or not isinstance(row.get("source_id"), str)
             or not row.get("source_id")
-            or not row.get("protein_id")
-            or str(row.get("organism_id", "")).strip() != EXPECTED_TAXON_ID
-            or row.get("source_id") != row.get("protein_canonical_accession")
         ):
             raise ValueError("Primary UniProt snapshot contains an invalid identity row")
     return records, manifest
@@ -96,10 +93,10 @@ def run_canonical_association_staging(
             StructField("source", StringType(), False),
             StructField("source_version", StringType(), False),
             StructField("source_id", StringType(), False),
-            StructField("mapping_status", StringType(), False),
-            StructField("protein_id", StringType(), False),
-            StructField("protein_canonical_accession", StringType(), False),
-            StructField("organism_id", StringType(), False),
+            StructField("mapping_status", StringType(), True),
+            StructField("protein_id", StringType(), True),
+            StructField("protein_canonical_accession", StringType(), True),
+            StructField("organism_id", StringType(), True),
             StructField("mapping_evidence", StringType(), True),
         ]
     )
@@ -179,7 +176,13 @@ def run_canonical_association_staging(
                     lit("accepted"),
                 ).otherwise(lit("unresolved")),
             )
-            .withColumn("resolved_protein_id", col("_primary.protein_id"))
+            .withColumn(
+                "resolved_protein_id",
+                when(
+                    col("decision_status") == lit("accepted"),
+                    col("_primary.protein_id"),
+                ).otherwise(lit(None).cast(StringType())),
+            )
             .withColumn("source", lit("string"))
             .withColumn("mapping_snapshot_version", lit(PRIMARY_SOURCE_VERSION))
             .withColumn("mapping_snapshot_sha256", lit(snapshot_manifest["snapshot_sha256"]))
@@ -222,7 +225,10 @@ def run_canonical_association_staging(
                 "mapping_status",
                 "taxon_id",
                 "identity_method",
-                lit("Exact STRING crosswalk accession → primary UniProt mapping → existing canonical protein UUID").alias("mapping_evidence"),
+                lit(
+                    "Exact STRING crosswalk accession → primary UniProt mapping "
+                    "→ existing canonical protein UUID"
+                ).alias("mapping_evidence"),
                 "source_manifest_uri",
                 "source_manifest_sha256",
                 "source_artifact_uri",
