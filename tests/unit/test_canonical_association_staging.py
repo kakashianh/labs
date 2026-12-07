@@ -18,8 +18,7 @@ pytestmark = pytest.mark.unit
 def _write_snapshot(tmp_path: Path, rows: list[dict[str, object]]) -> tuple[Path, Path]:
     snapshot = tmp_path / "mapping.jsonl"
     payload = "".join(
-        json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n"
-        for row in rows
+        json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n" for row in rows
     ).encode()
     snapshot.write_bytes(payload)
     manifest_path = tmp_path / "mapping.manifest.json"
@@ -100,7 +99,6 @@ def test_rejects_wrong_snapshot_query_contract(tmp_path: Path) -> None:
         _load_verified_snapshot(snapshot, manifest)
 
 
-
 def test_preserves_unresolved_snapshot_rows_for_reconciliation(tmp_path: Path) -> None:
     snapshot, manifest = _write_snapshot(
         tmp_path,
@@ -119,7 +117,6 @@ def test_preserves_unresolved_snapshot_rows_for_reconciliation(tmp_path: Path) -
     assert len(rows) == 1
     assert rows[0]["mapping_status"] == "unresolved"
     assert rows[0]["protein_id"] is None
-
 
 
 def test_rejects_invalid_uuid_for_resolved_mapping(tmp_path: Path) -> None:

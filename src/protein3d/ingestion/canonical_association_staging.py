@@ -37,11 +37,7 @@ def _load_verified_snapshot(
         raise ValueError("Primary UniProt snapshot SHA-256 mismatch")
     if manifest.get("snapshot_size_bytes") != len(payload):
         raise ValueError("Primary UniProt snapshot size mismatch")
-    records = [
-        json.loads(line)
-        for line in payload.decode("utf-8").splitlines()
-        if line.strip()
-    ]
+    records = [json.loads(line) for line in payload.decode("utf-8").splitlines() if line.strip()]
     if manifest.get("row_count") != len(records):
         raise ValueError("Primary UniProt snapshot row-count mismatch")
     for row in records:
@@ -78,9 +74,7 @@ def run_canonical_association_staging(
     snapshot_rows, snapshot_manifest = _load_verified_snapshot(
         snapshot_path, snapshot_manifest_path
     )
-    snapshot_manifest_sha256 = hashlib.sha256(
-        snapshot_manifest_path.read_bytes()
-    ).hexdigest()
+    snapshot_manifest_sha256 = hashlib.sha256(snapshot_manifest_path.read_bytes()).hexdigest()
     pp17_summary_path = crosswalk_dir.parent / "pp17-quality-summary.json"
     if not pp17_summary_path.is_file():
         raise ValueError(f"Missing PP-17 staging quality summary: {pp17_summary_path}")
@@ -180,9 +174,8 @@ def run_canonical_association_staging(
         )
         if lineage_mismatch.limit(1).count():
             raise ValueError("PP-17 crosswalk row lineage does not match its quality summary")
-        crosswalk = (
-            crosswalk.orderBy("uniprot_accession", "protein_id", "mapping_status")
-            .limit(sample_limit)
+        crosswalk = crosswalk.orderBy("uniprot_accession", "protein_id", "mapping_status").limit(
+            sample_limit
         )
         mappings = spark.createDataFrame(snapshot_rows, schema=snapshot_schema)
         mapping_groups = mappings.groupBy("source_id").agg(
@@ -202,9 +195,7 @@ def run_canonical_association_staging(
             crosswalk.uniprot_accession == mapping_groups.source_id,
             "left",
         )
-        joined = joined.withColumn(
-            "_primary", element_at(col("primary_mappings"), 1)
-        )
+        joined = joined.withColumn("_primary", element_at(col("primary_mappings"), 1))
         is_mapped = col("mapping_status") == lit("mapped")
         reason = (
             when(col("mapping_status").isNull(), lit("INVALID_CROSSWALK_RECORD"))
@@ -248,8 +239,7 @@ def run_canonical_association_staging(
                 lit("SOURCE_VERSION_MISMATCH"),
             )
             .when(
-                col("protein_id").isNull()
-                | (col("protein_id") != col("_primary.protein_id")),
+                col("protein_id").isNull() | (col("protein_id") != col("_primary.protein_id")),
                 lit("CANONICAL_UUID_CONFLICT"),
             )
             .when(
@@ -277,9 +267,7 @@ def run_canonical_association_staging(
             .withColumn("source", lit("string"))
             .withColumn("mapping_snapshot_version", lit(PRIMARY_SOURCE_VERSION))
             .withColumn("mapping_snapshot_sha256", lit(snapshot_manifest["snapshot_sha256"]))
-            .withColumn(
-                "mapping_snapshot_manifest_sha256", lit(snapshot_manifest_sha256)
-            )
+            .withColumn("mapping_snapshot_manifest_sha256", lit(snapshot_manifest_sha256))
             .withColumn("mapping_snapshot_manifest", lit(str(snapshot_manifest_path)))
             .withColumn("identity_method", lit(IDENTITY_METHOD))
             .select(
@@ -308,10 +296,9 @@ def run_canonical_association_staging(
             .orderBy("uniprot_accession", "decision_reason_code")
         )
 
-        duplicate_candidates = (
-            decisions.filter(col("decision_status") == lit("accepted"))
-            .withColumn("_candidate_source_id", explode(col("string_ids")))
-        )
+        duplicate_candidates = decisions.filter(
+            col("decision_status") == lit("accepted")
+        ).withColumn("_candidate_source_id", explode(col("string_ids")))
         duplicate_keys = (
             duplicate_candidates.groupBy(
                 "source",
@@ -354,13 +341,15 @@ def run_canonical_association_staging(
             )
             .withColumn(
                 "decision_status",
-                when(col("_duplicate_association").isNotNull(), lit("unresolved"))
-                .otherwise(col("decision_status")),
+                when(col("_duplicate_association").isNotNull(), lit("unresolved")).otherwise(
+                    col("decision_status")
+                ),
             )
             .withColumn(
                 "resolved_protein_id",
-                when(col("_duplicate_association").isNotNull(), lit(None).cast(StringType()))
-                .otherwise(col("resolved_protein_id")),
+                when(
+                    col("_duplicate_association").isNotNull(), lit(None).cast(StringType())
+                ).otherwise(col("resolved_protein_id")),
             )
             .drop("_duplicate_association")
         )
@@ -410,9 +399,8 @@ def run_canonical_association_staging(
             "identity_method": IDENTITY_METHOD,
             "input_crosswalk_rows": total,
             "accepted_association_rows": accepted_count,
-            "unresolved_decision_rows": total - decisions.filter(
-                col("decision_status") == lit("accepted")
-            ).count(),
+            "unresolved_decision_rows": total
+            - decisions.filter(col("decision_status") == lit("accepted")).count(),
             "distinct_canonical_protein_ids": accepted.select("protein_id").distinct().count(),
             "duplicate_association_keys": duplicate_count,
             "crosswalk_quarantined_rows": quarantine_count,
