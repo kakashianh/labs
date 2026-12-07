@@ -154,21 +154,38 @@ def run_canonical_association_staging(
         )
         is_mapped = col("mapping_status") == lit("mapped")
         reason = (
-            when(~is_mapped & (col("mapping_status") == lit("ambiguous")), lit("SOURCE_MAPPING_AMBIGUOUS"))
+            when(col("mapping_status").isNull(), lit("INVALID_CROSSWALK_RECORD"))
+            .when(col("mapping_status") == lit("ambiguous"), lit("SOURCE_MAPPING_AMBIGUOUS"))
             .when(~is_mapped, when(col("reason_code").isNotNull(), col("reason_code")).otherwise(lit("SOURCE_MAPPING_UNRESOLVED")))
             .when(col("primary_mapping_count").isNull(), lit("PRIMARY_UNIPROT_MAPPING_NOT_FOUND"))
             .when(col("primary_mapping_count") > 1, lit("PRIMARY_UNIPROT_MAPPING_NOT_UNIQUE"))
-            .when(col("_primary.mapping_status") != lit("resolved"), lit("PRIMARY_UNIPROT_MAPPING_NOT_RESOLVED"))
+            .when(
+                col("_primary.mapping_status").isNull()
+                | (col("_primary.mapping_status") != lit("resolved")),
+                lit("PRIMARY_UNIPROT_MAPPING_NOT_RESOLVED"),
+            )
             .when(col("_primary.protein_id").isNull(), lit("PRIMARY_UNIPROT_MAPPING_NOT_RESOLVED"))
             .when(col("_primary.protein_canonical_accession").isNull(), lit("CANONICAL_PROTEIN_NOT_FOUND"))
             .when(
                 col("_primary.protein_canonical_accession") != col("uniprot_accession"),
                 lit("CANONICAL_ACCESSION_MISMATCH"),
             )
-            .when(col("_primary.organism_id") != lit(EXPECTED_TAXON_ID), lit("TAXON_MISMATCH"))
-            .when(col("taxon_id") != lit(9606), lit("TAXON_MISMATCH"))
-            .when(col("protein_id") != col("_primary.protein_id"), lit("CANONICAL_UUID_CONFLICT"))
-            .when(size(col("string_ids")) < 1, lit("INVALID_CROSSWALK_RECORD"))
+            .when(
+                col("_primary.organism_id").isNull()
+                | (col("_primary.organism_id") != lit(EXPECTED_TAXON_ID)),
+                lit("TAXON_MISMATCH"),
+            )
+            .when(col("taxon_id").isNull() | (col("taxon_id") != lit(9606)), lit("TAXON_MISMATCH"))
+            .when(
+                col("source_version") != lit("12.5"),
+                lit("SOURCE_VERSION_MISMATCH"),
+            )
+            .when(
+                col("protein_id").isNull()
+                | (col("protein_id") != col("_primary.protein_id")),
+                lit("CANONICAL_UUID_CONFLICT"),
+            )
+            .when(col("string_ids").isNull() | (size(col("string_ids")) < 1), lit("INVALID_CROSSWALK_RECORD"))
             .otherwise(lit("ACCEPTED_EXACT_UNIPROT_UUID_BRIDGE"))
         )
         decisions = (
