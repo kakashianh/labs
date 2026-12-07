@@ -46,7 +46,7 @@ The PP-14 manifest SHA and artifact checksums above are recorded baseline eviden
 
 Run the following as one grouped command from the repository root. It is strictly local and read-only except for the execution log. Every required check runs under fail-fast shell settings; a failed assertion stops the audit and produces a non-zero command status.
 
-\`\`\`bash
+```bash
 set -o pipefail
 mkdir -p data/reports
 (
@@ -195,14 +195,14 @@ PY
 
   printf '\n%s\n' 'AUDIT_RESULT=PASS'
 ) 2>&1 | tee data/reports/pp19a-step1-readiness-audit.log
-STATUS=\${PIPESTATUS[0]}
+STATUS=${PIPESTATUS[0]}
 if [ "$STATUS" -eq 0 ]; then
   printf '%s\n' 'COMMAND_EXIT_STATUS=0' | tee -a data/reports/pp19a-step1-readiness-audit.log
 else
   printf 'AUDIT_RESULT=BLOCKED\nCOMMAND_EXIT_STATUS=%s\n' "$STATUS" \
     | tee -a data/reports/pp19a-step1-readiness-audit.log
 fi
-\`\`\`
+```
 
 
 ## Expected verification
