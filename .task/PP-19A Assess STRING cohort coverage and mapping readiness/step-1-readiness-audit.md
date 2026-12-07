@@ -50,35 +50,35 @@ Run the following as one grouped command from the repository root. It inventorie
 set -o pipefail
 mkdir -p data/reports
 {
-  printf '%s\\n' '===== PP-19A STEP 1 READ-ONLY READINESS AUDIT ====='
+  printf '%s\n' '===== PP-19A STEP 1 READ-ONLY READINESS AUDIT ====='
   date -u '+UTC=%Y-%m-%dT%H:%M:%SZ'
-  printf '%s\\n' 'DATABASE_ACCESS=NONE' 'MINIO_ACCESS=NONE' 'NETWORK_ACCESS=NONE'
-  printf '%s\\n' 'POSTGRES_WRITES=NONE' 'OBJECT_STORE_WRITES=NONE' 'STAGING_WRITES=NONE'
+  printf '%s\n' 'DATABASE_ACCESS=NONE' 'MINIO_ACCESS=NONE' 'NETWORK_ACCESS=NONE'
+  printf '%s\n' 'POSTGRES_WRITES=NONE' 'OBJECT_STORE_WRITES=NONE' 'STAGING_WRITES=NONE'
 
-  printf '\\n%s\\n' '===== REPOSITORY STATE ====='
+  printf '\n%s\n' '===== REPOSITORY STATE ====='
   git status --short --branch
   git rev-parse HEAD
 
-  printf '\\n%s\\n' '===== AVAILABLE COHORT / SOURCE / REPORT FILES ====='
+  printf '\n%s\n' '===== AVAILABLE COHORT / SOURCE / REPORT FILES ====='
   for directory in data/cache data/processed data/reports .task; do
     if [ -d "$directory" ]; then
-      find "$directory" -maxdepth 5 -type f \\
-        | grep -Ei '(cohort|9606|uniprot|pp14|pp17|pp18|string|manifest|quality)' \\
+      find "$directory" -maxdepth 5 -type f \
+        | grep -Ei '(cohort|9606|uniprot|pp14|pp17|pp18|string|manifest|quality)' \
         | sort || true
     else
-      printf 'MISSING_DIRECTORY=%s\\n' "$directory"
+      printf 'MISSING_DIRECTORY=%s\n' "$directory"
     fi
   done
 
-  printf '\\n%s\\n' '===== PINNED RAW STRING ARTIFACTS ====='
-  sha256sum \\
-    data/cache/string/12.5/9606.protein.aliases.txt.gz \\
+  printf '\n%s\n' '===== PINNED RAW STRING ARTIFACTS ====='
+  sha256sum \
+    data/cache/string/12.5/9606.protein.aliases.txt.gz \
     data/cache/string/12.5/9606.protein.links.detailed.txt.gz
-  stat -c 'FILE=%n BYTES=%s' \\
-    data/cache/string/12.5/9606.protein.aliases.txt.gz \\
+  stat -c 'FILE=%n BYTES=%s' \
+    data/cache/string/12.5/9606.protein.aliases.txt.gz \
     data/cache/string/12.5/9606.protein.links.detailed.txt.gz
 
-  printf '\\n%s\\n' '===== PINNED PP-18 CANONICAL MAPPING SNAPSHOT ====='
+  printf '\n%s\n' '===== PINNED PP-18 CANONICAL MAPPING SNAPSHOT ====='
   sha256sum data/cache/pp18/primary-uniprot-mappings.jsonl
   stat -c 'FILE=%n BYTES=%s' data/cache/pp18/primary-uniprot-mappings.jsonl
   uv run --locked python - <<'PY'
@@ -121,7 +121,7 @@ print("UNIQUE_CANONICAL_UUIDS=", len(set(protein_ids)), sep="")
 print("SNAPSHOT_CONTRACT_VALID=YES")
 PY
 
-  printf '\\n%s\\n' '===== PP-17 CROSSWALK PARQUET PRESENCE / SCHEMA ====='
+  printf '\n%s\n' '===== PP-17 CROSSWALK PARQUET PRESENCE / SCHEMA ====='
   if [ -d data/processed/pp17-pr66-spark-integration-v2/string-crosswalk ]; then
     uv run --locked python - <<'PY'
 from pyspark.sql import SparkSession
@@ -140,25 +140,25 @@ finally:
     spark.stop()
 PY
   else
-    printf '%s\\n' 'PP17_CROSSWALK_STATUS=NOT_FOUND_AT_EXPECTED_PATH'
+    printf '%s\n' 'PP17_CROSSWALK_STATUS=NOT_FOUND_AT_EXPECTED_PATH'
   fi
 
-  printf '\\n%s\\n' '===== PRIOR PP-14 AUDIT EVIDENCE ====='
-  for file in \\
-    data/reports/pp14-validated-interaction-investigation.log \\
+  printf '\n%s\n' '===== PRIOR PP-14 AUDIT EVIDENCE ====='
+  for file in \
+    data/reports/pp14-validated-interaction-investigation.log \
     data/reports/pp14-raw-interaction-crosswalk-analysis.log; do
     if [ -f "$file" ]; then
-      printf 'FOUND=%s\\n' "$file"
+      printf 'FOUND=%s\n' "$file"
       grep -E 'AUDIT_RESULT=|COMMAND_EXIT_STATUS=|source_rows=|mapped=|unresolved=|exactly_one_endpoint_mapped=|both_endpoints_mapped=|cohort_snapshot_sha256|confidence_threshold|manifest' "$file" | tail -n 40 || true
     else
-      printf 'NOT_FOUND=%s\\n' "$file"
+      printf 'NOT_FOUND=%s\n' "$file"
     fi
   done
 
-  printf '\\n%s\\n' '===== AUDIT COMPLETE ====='
+  printf '\n%s\n' '===== AUDIT COMPLETE ====='
 } 2>&1 | tee data/reports/pp19a-step1-readiness-audit.log
 STATUS=${PIPESTATUS[0]}
-printf 'COMMAND_EXIT_STATUS=%s\\n' "$STATUS" | tee -a data/reports/pp19a-step1-readiness-audit.log
+printf 'COMMAND_EXIT_STATUS=%s\n' "$STATUS" | tee -a data/reports/pp19a-step1-readiness-audit.log
 ```
 
 ## Expected verification
