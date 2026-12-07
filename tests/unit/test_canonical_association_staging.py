@@ -76,10 +76,7 @@ def test_rejects_snapshot_checksum_mismatch(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("overrides", "message"),
     [
-        ({"mapping_status": "unresolved"}, "invalid identity row"),
-        ({"protein_id": None}, "invalid identity row"),
-        ({"organism_id": "10090"}, "invalid identity row"),
-        ({"protein_canonical_accession": "Q99999"}, "invalid identity row"),
+        ({"source_id": ""}, "invalid identity row"),
         ({"source": "uniprot_secondary"}, "invalid identity row"),
         ({"source_version": "2025_01"}, "invalid identity row"),
     ],
@@ -101,3 +98,24 @@ def test_rejects_wrong_snapshot_query_contract(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="query contract"):
         _load_verified_snapshot(snapshot, manifest)
+
+
+
+def test_preserves_unresolved_snapshot_rows_for_reconciliation(tmp_path: Path) -> None:
+    snapshot, manifest = _write_snapshot(
+        tmp_path,
+        [
+            _row(
+                mapping_status="unresolved",
+                protein_id=None,
+                protein_canonical_accession=None,
+                organism_id=None,
+            )
+        ],
+    )
+
+    rows, _metadata = _load_verified_snapshot(snapshot, manifest)
+
+    assert len(rows) == 1
+    assert rows[0]["mapping_status"] == "unresolved"
+    assert rows[0]["protein_id"] is None
