@@ -227,6 +227,40 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                 assert "protein.links.detailed" not in checkpoints
                 (tmp_path / "data/cache/string/12.5/9606.protein.aliases.txt.gz").unlink()
 
+                # Model the crash window after links upload/Artifact registration but before
+                # the resource checkpoint is committed to DatasetRun.provenance.
+                failed_job = session.scalar(
+                    select(Job).where(Job.dataset_run_id == failed_run.dataset_run_id)
+                )
+                assert failed_job is not None
+                links_integrity = verify_file_integrity(links_source)
+                links_object_key = (
+                    f"runs/{failed_run.dataset_run_id}/raw/string/version=12.5/"
+                    f"date=2026-12-09/9606.protein.links.detailed-"
+                    f"{links_integrity.checksum[:16]}.txtgz"
+                )
+                links_physical_key = (
+                    f"{settings.object_storage_prefix.strip('/')}/{links_object_key}"
+                )
+                _MemoryMinio.objects[links_physical_key] = links_source.read_bytes()
+                session.add(
+                    Artifact(
+                        dataset_run_id=failed_run.dataset_run_id,
+                        job_id=failed_job.job_id,
+                        storage_backend="minio",
+                        uri=f"s3://{settings.object_storage_bucket}/{links_physical_key}",
+                        artifact_format="gzip",
+                        content_type="application/gzip",
+                        size_bytes=links_integrity.size_bytes,
+                        checksum=links_integrity.checksum,
+                        checksum_algorithm="sha256",
+                        source_version="12.5",
+                    )
+                )
+                session.commit()
+                manifest_before_resume = manifest_path.read_text(encoding="utf-8")
+                assert manifest_before_resume.count("\n") == 1
+
                 summary = string_crawler.run_string_crawl(
                     session,
                     settings,
@@ -238,9 +272,24 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                 assert summary.mapped_proteins == 2
                 assert summary.accepted_interactions == 1
                 assert summary.out_of_cohort == 1
-                assert download_calls == {"aliases": 2, "links": 2}
+                assert download_calls == {"aliases": 2, "links": 1}
                 assert summary.validated_dataset_uri is not None
                 assert summary.manifest_uri.endswith(".jsonl")
+                manifest_after_resume = manifest_path.read_text(encoding="utf-8")
+                assert manifest_after_resume.startswith(manifest_before_resume)
+                manifest_records = [
+                    json.loads(line)
+                    for line in manifest_path.read_text(encoding="utf-8").splitlines()
+                    if line.strip()
+                ]
+                raw_resource_records = [
+                    record
+                    for record in manifest_records
+                    if record.get("metadata", {}).get("resource")
+                ]
+                assert sorted(
+                    record["metadata"]["resource"] for record in raw_resource_records
+                ) == ["protein.aliases", "protein.links.detailed"]
                 quality_payload = next(
                     payload
                     for key, payload in _MemoryMinio.objects.items()
@@ -273,7 +322,7 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                 )
                 assert second_summary == summary
                 assert len(_MemoryMinio.objects) == object_count
-                assert download_calls == {"aliases": 2, "links": 2}
+                assert download_calls == {"aliases": 2, "links": 1}
 
                 assert session.scalar(select(func.count()).select_from(DatasetRun)) == 2
                 assert session.scalar(select(func.count()).select_from(Job)) == 2
