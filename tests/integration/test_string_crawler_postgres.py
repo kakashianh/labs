@@ -239,19 +239,14 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                     f"date=2026-12-09/9606.protein.links.detailed-"
                     f"{links_integrity.checksum[:16]}.txtgz"
                 )
-                links_physical_key = (
-                    f"{settings.object_storage_prefix.strip('/')}/{links_object_key}"
-                )
+                links_physical_key = f"{settings.object_storage_prefix.strip('/')}/{links_object_key}"
                 _MemoryMinio.objects[links_physical_key] = links_source.read_bytes()
                 session.add(
                     Artifact(
                         dataset_run_id=failed_run.dataset_run_id,
                         job_id=failed_job.job_id,
                         storage_backend="minio",
-                        uri=(
-                            f"s3://{settings.object_storage_bucket}/"
-                            f"{links_physical_key}"
-                        ),
+                        uri=f"s3://{settings.object_storage_bucket}/{links_physical_key}",
                         artifact_format="gzip",
                         content_type="application/gzip",
                         size_bytes=links_integrity.size_bytes,
