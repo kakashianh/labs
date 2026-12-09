@@ -239,7 +239,9 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                     f"date=2026-12-09/9606.protein.links.detailed-"
                     f"{links_integrity.checksum[:16]}.txtgz"
                 )
-                links_physical_key = f"{settings.object_storage_prefix.strip('/')}/{links_object_key}"
+                links_physical_key = (
+                    f"{settings.object_storage_prefix.strip('/')}/{links_object_key}"
+                )
                 _MemoryMinio.objects[links_physical_key] = links_source.read_bytes()
                 session.add(
                     Artifact(
