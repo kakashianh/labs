@@ -11,15 +11,20 @@ import uuid
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from typing import Any, TextIO, cast
+from urllib.parse import urlsplit
 
 from sqlalchemy import and_, case, select
 from sqlalchemy.orm import Session
 
 from protein3d.config import Settings
-from protein3d.ingestion.manifest import ManifestStatus, write_jsonl_record
+from protein3d.ingestion.manifest import (
+    ManifestStatus,
+    parse_jsonl_manifest,
+    write_jsonl_record,
+)
 from protein3d.ingestion.minio_storage import MinioObjectStore
 from protein3d.ingestion.publication import get_or_create_ingestion_run
 from protein3d.ingestion.raw_zone import build_raw_object_key, verify_file_integrity
@@ -264,6 +269,112 @@ def _record_artifact_manifest(
     )
 
 
+
+def _record_artifact_manifest_once(
+    stream: TextIO,
+    existing_records: dict[str, str],
+    *,
+    object_key: str,
+    uri: str,
+    checksum: str,
+    size_bytes: int,
+    content_type: str,
+    status: ManifestStatus,
+    release: str,
+    retrieved_at: str,
+    parameters: dict[str, Any],
+    metadata: dict[str, Any],
+) -> None:
+    """Append an artifact record without duplicating or changing an existing entry."""
+    previous_checksum = existing_records.get(object_key)
+    if previous_checksum is not None:
+        if previous_checksum != checksum:
+            raise RuntimeError(f"Manifest object key has conflicting checksums: {object_key}")
+        return
+    _record_artifact_manifest(
+        stream,
+        object_key=object_key,
+        uri=uri,
+        checksum=checksum,
+        size_bytes=size_bytes,
+        content_type=content_type,
+        status=status,
+        release=release,
+        retrieved_at=retrieved_at,
+        parameters=parameters,
+        metadata=metadata,
+    )
+    existing_records[object_key] = checksum
+
+
+def _restore_existing_raw_artifact(
+    session: Session,
+    *,
+    store: MinioObjectStore,
+    storage: S3ArtifactStorage,
+    bucket: str,
+    dataset_run_id: uuid.UUID,
+    resource: str,
+    taxon_id: int,
+    url: str,
+    destination: Path,
+) -> tuple[DownloadResult, Artifact, str] | None:
+    """Restore a raw resource from its registered artifact when its checkpoint is missing."""
+    artifacts = session.scalars(
+        select(Artifact).where(Artifact.dataset_run_id == dataset_run_id)
+    ).all()
+    expected_name_prefix = f"{taxon_id}.{resource}-"
+    candidates = [
+        artifact
+        for artifact in artifacts
+        if PurePosixPath(urlsplit(artifact.uri).path).name.startswith(expected_name_prefix)
+    ]
+    if not candidates:
+        return None
+    if len(candidates) != 1:
+        raise RuntimeError(f"Multiple registered STRING artifacts found for {resource}")
+    artifact = candidates[0]
+    if (
+        artifact.storage_backend != "minio"
+        or artifact.checksum_algorithm != "sha256"
+        or artifact.checksum is None
+        or not SHA256_PATTERN.fullmatch(artifact.checksum)
+        or artifact.size_bytes is None
+        or artifact.size_bytes <= 0
+    ):
+        raise RuntimeError(f"Registered STRING artifact metadata is incomplete for {resource}")
+
+    parsed_uri = urlsplit(artifact.uri)
+    if parsed_uri.scheme != "s3" or parsed_uri.netloc != bucket:
+        raise RuntimeError(
+            f"Registered STRING artifact URI targets an unexpected bucket: {resource}"
+        )
+    physical_key = parsed_uri.path.lstrip("/")
+    prefix = storage.prefix.strip("/")
+    if prefix and not physical_key.startswith(f"{prefix}/"):
+        raise RuntimeError(
+            f"Registered STRING artifact URI is outside the configured prefix: {resource}"
+        )
+    object_key = physical_key[len(prefix) + 1 :] if prefix else physical_key
+    if not object_key:
+        raise RuntimeError(f"Registered STRING artifact has an empty object key: {resource}")
+
+    try:
+        restored_size, restored_checksum = store.get_file(physical_key, destination)
+        if restored_size != artifact.size_bytes or restored_checksum != artifact.checksum:
+            raise RuntimeError(
+                f"Registered STRING artifact failed integrity verification for {resource}"
+            )
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
+    return (
+        DownloadResult(destination, url, restored_size, restored_checksum, 0),
+        artifact,
+        object_key,
+    )
+
+
 def _register_edge_observation(
     connection: sqlite3.Connection,
     edge_key: str,
@@ -408,7 +519,28 @@ def run_string_crawl(
             cache_root.mkdir(parents=True, exist_ok=True)
             aliases_path = cache_root / "9606.protein.aliases.txt.gz"
             links_path = cache_root / "9606.protein.links.detailed.txt.gz"
-            manifest_path.write_text("", encoding="utf-8")
+            existing_manifest_records: dict[str, str] = {}
+            if manifest_path.exists():
+                for record in parse_jsonl_manifest(manifest_path):
+                    object_key_value = record.get("object_key")
+                    checksum_value = record.get("checksum")
+                    if (
+                        record.get("source") != STRING_SOURCE
+                        or record.get("source_version") != release
+                        or not isinstance(object_key_value, str)
+                        or f"runs/{run.dataset_run_id}/" not in object_key_value
+                        or not isinstance(checksum_value, str)
+                    ):
+                        raise ValueError(
+                            "Existing STRING manifest does not belong to this ingestion run"
+                        )
+                    previous = existing_manifest_records.get(object_key_value)
+                    if previous is not None and previous != checksum_value:
+                        raise ValueError(
+                            "Existing STRING manifest has conflicting checksums: "
+                            f"{object_key_value}"
+                        )
+                    existing_manifest_records[object_key_value] = checksum_value
             manifest_stream = manifest_path.open("a", encoding="utf-8")
             raw_objects: list[dict[str, Any]] = []
             download_results: dict[str, DownloadResult] = {}
@@ -421,6 +553,8 @@ def run_string_crawl(
                 url = build_download_url(release=release, taxon_id=taxon_id, resource=resource)
                 checkpoint = resource_checkpoints.get(resource, {})
                 result: DownloadResult | None = None
+                recovered_artifact: Artifact | None = None
+                recovered_object_key: str | None = None
                 if checkpoint.get("status") == "completed":
                     expected_checksum = str(checkpoint["checksum"])
                     if destination.exists():
@@ -448,6 +582,20 @@ def run_string_crawl(
                             destination.unlink(missing_ok=True)
                         if result is None:
                             destination.unlink(missing_ok=True)
+                else:
+                    recovered = _restore_existing_raw_artifact(
+                        session,
+                        store=store,
+                        storage=storage,
+                        bucket=settings.object_storage_bucket,
+                        dataset_run_id=run.dataset_run_id,
+                        resource=resource,
+                        taxon_id=taxon_id,
+                        url=url,
+                        destination=destination,
+                    )
+                    if recovered is not None:
+                        result, recovered_artifact, recovered_object_key = recovered
                 if result is None:
                     result = download_file(
                         url,
@@ -495,32 +643,40 @@ def run_string_crawl(
                     session.commit()
                 download_results[resource] = result
 
-                if (
-                    checkpoint.get("status") == "completed"
-                    and checkpoint.get("checksum") == result.sha256
-                ):
-                    object_key = str(checkpoint["object_key"])
+                if recovered_artifact is not None:
+                    if recovered_object_key is None:
+                        raise RuntimeError("Recovered STRING artifact is missing its object key")
+                    object_key = recovered_object_key
+                    uri = recovered_artifact.uri
+                    checksum = result.sha256
+                    size = result.size_bytes
                 else:
-                    object_key = f"runs/{run.dataset_run_id}/" + build_raw_object_key(
-                        source=STRING_SOURCE,
+                    if (
+                        checkpoint.get("status") == "completed"
+                        and checkpoint.get("checksum") == result.sha256
+                    ):
+                        object_key = str(checkpoint["object_key"])
+                    else:
+                        object_key = f"runs/{run.dataset_run_id}/" + build_raw_object_key(
+                            source=STRING_SOURCE,
+                            source_version=release,
+                            retrieved_on=retrieved_on,
+                            logical_name=name,
+                            checksum=result.sha256,
+                            extension="txtgz",
+                        )
+                    uri, checksum, size = _upload_artifact(
+                        session,
+                        store=store,
+                        storage=storage,
+                        path=result.path,
+                        object_key=object_key,
+                        dataset_run_id=run.dataset_run_id,
+                        job_id=job.job_id,
                         source_version=release,
-                        retrieved_on=retrieved_on,
-                        logical_name=name,
-                        checksum=result.sha256,
-                        extension="txtgz",
+                        content_type="application/gzip",
+                        artifact_format="gzip",
                     )
-                uri, checksum, size = _upload_artifact(
-                    session,
-                    store=store,
-                    storage=storage,
-                    path=result.path,
-                    object_key=object_key,
-                    dataset_run_id=run.dataset_run_id,
-                    job_id=job.job_id,
-                    source_version=release,
-                    content_type="application/gzip",
-                    artifact_format="gzip",
-                )
                 resource_checkpoint = {
                     "status": "completed",
                     "object_key": object_key,
@@ -548,8 +704,9 @@ def run_string_crawl(
                         "attempts": result.attempts,
                     }
                 )
-                _record_artifact_manifest(
+                _record_artifact_manifest_once(
                     manifest_stream,
+                    existing_manifest_records,
                     object_key=object_key,
                     uri=uri,
                     checksum=checksum,
@@ -804,8 +961,9 @@ def run_string_crawl(
                     artifact_format=artifact_format,
                 )
                 output_uris[name] = uri
-                _record_artifact_manifest(
+                _record_artifact_manifest_once(
                     manifest_stream,
+                    existing_manifest_records,
                     object_key=object_key,
                     uri=uri,
                     checksum=checksum,
