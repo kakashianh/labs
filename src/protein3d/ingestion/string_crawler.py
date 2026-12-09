@@ -269,7 +269,6 @@ def _record_artifact_manifest(
     )
 
 
-
 def _record_artifact_manifest_once(
     stream: TextIO,
     existing_records: dict[str, str],
