@@ -261,6 +261,8 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                     )
                 )
                 session.commit()
+                manifest_before_resume = manifest_path.read_text(encoding="utf-8")
+                assert manifest_before_resume.count("\n") == 1
 
                 summary = string_crawler.run_string_crawl(
                     session,
@@ -276,6 +278,8 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                 assert download_calls == {"aliases": 2, "links": 1}
                 assert summary.validated_dataset_uri is not None
                 assert summary.manifest_uri.endswith(".jsonl")
+                manifest_after_resume = manifest_path.read_text(encoding="utf-8")
+                assert manifest_after_resume.startswith(manifest_before_resume)
                 manifest_records = [
                     json.loads(line)
                     for line in manifest_path.read_text(encoding="utf-8").splitlines()
