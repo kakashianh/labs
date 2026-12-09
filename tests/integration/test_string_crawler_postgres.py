@@ -322,7 +322,7 @@ def test_string_run_checkpoints_resume_and_rerun_idempotently(
                 )
                 assert second_summary == summary
                 assert len(_MemoryMinio.objects) == object_count
-                assert download_calls == {"aliases": 2, "links": 2}
+                assert download_calls == {"aliases": 2, "links": 1}
 
                 assert session.scalar(select(func.count()).select_from(DatasetRun)) == 2
                 assert session.scalar(select(func.count()).select_from(Job)) == 2
