@@ -51,17 +51,17 @@ Any source refresh, network acquisition, policy change, database write, or artif
 
 ### Step 1 — Freeze the assessment contract
 
-- [ ] Pin STRING release 12.5, taxon 9606, confidence threshold 700, and the exact PP-14 manifest/artifact checksums used for the baseline.
-- [ ] Pin the PP-18 primary UniProt-to-canonical-UUID snapshot schema, contract, source version, and checksum.
-- [ ] Record the current baseline cohort definition and sample-selection parameters.
-- [ ] Define candidate cohort selection criteria before inspecting outcome metrics to avoid choosing proteins solely because they produce edges.
+- [x] Pin STRING release 12.5, taxon 9606, confidence threshold 700, and the exact PP-14 manifest/artifact checksums used for the baseline.
+- [x] Pin the PP-18 primary UniProt-to-canonical-UUID snapshot schema, contract, source version, and checksum.
+- [x] Record the current baseline cohort definition and sample-selection parameters.
+- [x] Define candidate cohort selection criteria before inspecting outcome metrics to avoid choosing proteins solely because they produce edges.
 
 ### Step 2 — Design candidate cohort scenarios
 
-- [ ] Define reproducible cohort scenarios (for example, 50, 100, and 500 proteins) from an explicitly approved human reference-proteome snapshot.
-- [ ] Preserve deterministic ordering and record the exact selection query, snapshot version, and cohort checksum.
-- [ ] Ensure the selection is biologically defensible and does not use STRING interaction outcomes to choose cohort members.
-- [ ] Record exclusions and eligibility rules; do not silently drop unresolved proteins.
+- [x] Define reproducible cohort scenarios (for example, 50, 100, and 500 proteins) from an explicitly approved human reference-proteome snapshot.
+- [x] Preserve deterministic ordering and record the exact selection query, snapshot version, and cohort checksum.
+- [x] Ensure the selection is biologically defensible and does not use STRING interaction outcomes to choose cohort members.
+- [x] Record exclusions and eligibility rules; do not silently drop unresolved proteins.
 
 If the required reference-proteome snapshot is not already available locally and verified, stop and request separate approval before acquiring it.
 
@@ -234,7 +234,7 @@ Do not declare Step 3 READY solely because a reference-proteome file is found. I
 
 - [ ] The 16 content candidates and the 84 previously unverified/unscanned files have explicit dispositions.
 - [ ] Actual schemas and semantic roles are recorded; derived PP-17/PP-18/PP-14/STRING artifacts are not misclassified as the reference-proteome snapshot.
-- [ ] Repository code inspection identifies the real implemented UniProt cache/parser contract, or records that no implementation was found.
+- [x] Repository code inspection identifies the real implemented UniProt cache/parser contract, or records that no implementation was found.
 - [ ] Any reference-proteome candidate is validated by content, metadata, complete record accounting, and checksum/size—not filename or token matches.
 - [ ] The 500-eligible-canonical-accession gate is computed using an explicit rule.
 - [ ] Expanded exact mapping coverage is separately evidenced or remains UNKNOWN/NOT_ASSESSED.
