@@ -58,8 +58,8 @@ Any source refresh, network acquisition, policy change, database write, or artif
 
 ### Step 2 — Design candidate cohort scenarios
 
-- [x] Define reproducible cohort scenarios (for example, 50, 100, and 500 proteins) from an explicitly approved human reference-proteome snapshot.
-- [x] Preserve deterministic ordering and record the exact selection query, snapshot version, and cohort checksum.
+- [ ] Define reproducible cohort scenarios (for example, 50, 100, and 500 proteins) from an explicitly approved human reference-proteome snapshot.
+- [ ] Preserve deterministic ordering and record the exact selection query, snapshot version, and cohort checksum.
 - [x] Ensure the selection is biologically defensible and does not use STRING interaction outcomes to choose cohort members.
 - [x] Record exclusions and eligibility rules; do not silently drop unresolved proteins.
 
@@ -240,3 +240,42 @@ Do not declare Step 3 READY solely because a reference-proteome file is found. I
 - [ ] Expanded exact mapping coverage is separately evidenced or remains UNKNOWN/NOT_ASSESSED.
 - [ ] No network, database, object-store, crawler, cache, staging, or publication side effects occur.
 - [ ] The final decision uses the independent statuses above and does not unblock PP-19 production processing without every required upstream gate.
+
+
+### Step 3C bounded audit outcome — 2026-12-10
+
+The final local-only audit was received from the user's Windows workspace. It ran on branch `project/Protein3D-PPI`, local HEAD `67dfdb1264db6da9bf7b1281591cbb20bcd0fb17`, with network, PostgreSQL, MinIO, crawlers, staging, and source mutations explicitly disabled.
+
+**Inventory reconciliation**
+
+- The current local `data/` tree contained 21 files excluding reports (22 including the audit log/report-related file at the time of the first inventory); this does not reproduce the earlier Step 3B count of 109.
+- Therefore the prior 16 candidate files and 84 unverified/unscanned files cannot be reconciled by path against this current local workspace. They remain `UNVERIFIED_NOT_PRESENT_IN_CURRENT_INVENTORY`; this is not evidence that they were deleted or corrupt.
+- The first inventory log attempted to hash itself while held open by `Tee-Object`; that one hash failure is an audit logging artifact, not a source-file integrity failure.
+
+**Current local content classifications**
+
+- `data/manifests/pp-local-uniprot-sample-10.json`: newline-delimited records despite the `.json` extension; visible records are bounded sample entries with `proteome_accession=UP000005640`, `taxonomy_id=9606`, source `uniprot`, version `2026_04`. This is a 10-record sample, not a full reference-proteome export.
+- `data/manifests/pp-local-alphafold-sample-10.jsonl`: 10 AlphaFold structure artifact manifest records; derived structure manifest, not a protein population source.
+- `data/manifests/pp-local-string-sample-10-20261209.jsonl`: 5 raw STRING artifact manifest records with release 12.5, taxon 9606, confidence threshold 700, cohort size 10, and artifact checksums; lineage metadata, not an approved UniProt-to-canonical-UUID population snapshot.
+- `data/cache/string/12.5/9606.protein.aliases.txt.gz`: STRING protein alias source with Ensembl protein IDs in the inspected header/sample; not a canonical project UUID mapping snapshot.
+- `data/cache/string/12.5/9606.protein.links.detailed.txt.gz`: STRING detailed-links source; its header contains protein endpoints and evidence-score columns. It is interaction source data, not a cohort or canonical mapping snapshot.
+- The version-comparison STRING 12.0 and 12.5 alias gzip files show the same inspected header/sample and are not independent UniProt reference-proteome snapshots.
+- `data/evidence/pp14b1/verified-ensembl-crosswalk.json`: reviewed PP-14 corroboration snapshot with 3 approved UniProt-to-Ensembl candidates and 7 rejected accessions; explicitly limited to reviewed snapshot evidence and live revalidation. It is not a full reference-proteome or canonical UUID map.
+- Ten processed structure JSONL files contain parsed mmCIF atom/chain/validation records (one structure record per file); they are derived structural outputs, not a protein population source.
+- Recovery tarballs are database/object-store volume backups and were not extracted or inspected as protein-population files in this audit.
+
+**Independent readiness statuses**
+
+- `REFERENCE_PROTEOME=MISSING_IN_INSPECTED_LOCAL_DATA_ROOT`: no complete, content-verified `UP000005640` reference-proteome snapshot was found among the 21 current local data files. The 10-row UniProt sample does not qualify.
+- `ELIGIBLE_POPULATION=UNKNOWN`: no full snapshot exists in the inspected inventory from which to calculate the 500-unique-canonical-accession gate.
+- `EXPANDED_EXACT_MAPPING=NOT_ASSESSED`: the expected local PP-18 mapping snapshot path and PP-17 crosswalk paths were absent; no PostgreSQL or MinIO access was authorized. The previously verified 10-row PP-18 snapshot remains baseline-only and cannot establish expanded coverage.
+- `REPOSITORY_CACHE_CONVENTION=IDENTIFIED`: repository code inspection identifies the implemented remote MinIO raw-page/manifest layout, but no local full-proteome snapshot reader/cache convention was found.
+- `STEP3_READINESS=BLOCKED`.
+
+**Bounded conclusion**
+
+Step 3C is closed as a bounded investigation with a BLOCKED outcome, not as a successful data-readiness gate. Do not repeat inventory or broaden local searches without new evidence or a separately approved source. Step 4 endpoint co-coverage and cohort scenario comparison cannot proceed because the population and expanded exact-mapping gates are not met. No PP-19 production edge staging or PP-20 publication is authorized.
+
+**Plan checkbox correction**
+
+The Step 2 checkboxes that claim scenarios were materialized from an explicitly approved reference-proteome snapshot and that a snapshot-specific query/version/checksum was pinned are not supported by the current evidence. They remain incomplete until such a snapshot is approved and verified. The non-outcome-biased selection principle and exclusion/eligibility design can remain documented as design work.
