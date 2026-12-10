@@ -260,8 +260,18 @@ def _upsert_artifact(
         )
         session.add(artifact)
     else:
-        artifact.dataset_run_id = dataset_run_id
-        artifact.job_id = job_id
+        # Artifact lineage is immutable once assigned. Shared object keys must not
+        # silently detach an artifact from the run/job that first registered it.
+        if dataset_run_id is not None and artifact.dataset_run_id not in (None, dataset_run_id):
+            raise UniProtContractError(
+                f"Artifact {uri} is already linked to another dataset run"
+            )
+        if job_id is not None and artifact.job_id not in (None, job_id):
+            raise UniProtContractError(f"Artifact {uri} is already linked to another job")
+        if artifact.dataset_run_id is None and dataset_run_id is not None:
+            artifact.dataset_run_id = dataset_run_id
+        if artifact.job_id is None and job_id is not None:
+            artifact.job_id = job_id
         artifact.storage_backend = "minio"
         artifact.artifact_format = artifact_format
         artifact.content_type = content_type
@@ -439,9 +449,13 @@ def run_configured_bootstrap(
                     counters["source_rows"] += len(page.records)
                     release_key = re.sub(r"[^A-Za-z0-9_.-]", "_", source_version or "unversioned")
                     page_checksum = hashlib.sha256(page.raw_content).hexdigest()
+                    # Scope raw pages to this run so every artifact has an
+                    # unambiguous DatasetRun/Job owner and retries cannot overwrite
+                    # another run's provenance.
                     page_key = (
                         f"raw/uniprot_reference_proteome/{proteome}/"
-                        f"{release_key}/page-{page_index:05d}-{page_checksum[:12]}.json"
+                        f"{release_key}/runs/{run.dataset_run_id}/pages/"
+                        f"page-{page_index:05d}-{page_checksum[:12]}.json"
                     )
                     page_uri, stored_page_checksum = _upload_bytes(
                         page.raw_content,
@@ -451,8 +465,8 @@ def run_configured_bootstrap(
                         store=store,
                         storage=artifact_storage,
                         session=session,
-                        dataset_run_id=None,
-                        job_id=None,
+                        dataset_run_id=run.dataset_run_id,
+                        job_id=job.job_id,
                         source_version=source_version,
                         temp_root=temp_root,
                     )
