@@ -220,3 +220,113 @@ Không cam kết URL hoặc schema cuối cùng trước khi hoàn tất khảo 
 4. Không thay đổi SIR domain logic trong task này.
 5. Không triển khai toàn thành phố trước khi pilot chứng minh được chất lượng dữ liệu và hiệu năng.
 6. Không tick TODO khi chưa có kết quả kiểm tra hoặc artifact chứng minh.
+
+
+## 11. Quyết định phạm vi địa lý: thay hoàn toàn Bến Thành bằng Ingolstadt
+
+**Quyết định đã được người dùng chốt:** chuyển study area chính của project từ Bến Thành (TP.HCM) sang Ingolstadt (Đức). Không duy trì hai region song song trong database vận hành mới. Database/volume Bến Thành phải được backup và giữ nguyên để rollback/đối chiếu; không xóa volume cũ trong phạm vi P3-01.
+
+### 11.1. Nguyên tắc chuyển đổi
+
+- Chuyển đổi là một lần cutover có backup, không phải import chồng dữ liệu Bến Thành vào database cũ.
+- Tạo PostgreSQL Docker volume mới dành riêng cho Ingolstadt; giữ nguyên volume PostgreSQL cũ, không mount volume cũ vào service mới và không chạy `docker compose down --volumes` trong quá trình cutover.
+- Database mới được khởi tạo từ migration hiện hành; sau đó mới nạp dataset Ingolstadt. Không copy trực tiếp data directory PostgreSQL cũ sang volume mới.
+- Backup phải có cả logical dump (`pg_dump`) và cold volume archive sau khi PostgreSQL đã dừng sạch. Ghi SHA-256, thời điểm, image/version và kích thước; kiểm tra archive/dump có thể đọc trước khi cutover.
+- Giữ source snapshot, provenance, license và checksum bên ngoài database. Không đưa file PBF/CityGML/GLB lớn vào Git nếu vượt chính sách repository.
+- Không tái sử dụng UUID building của Bến Thành cho công trình Ingolstadt. Tạo building records mới từ external source identity; population và simulation phải được nhập/khởi tạo lại, không sao chép giá trị của Bến Thành.
+- SIR engine, công thức infection pressure, risk và hotspot không đổi. Chỉ dữ liệu không gian, building identity, population input và simulation run mới thay đổi.
+
+### 11.2. File và thành phần dự kiến phải thay/cập nhật
+
+Các đường dẫn dưới đây là phạm vi cần rà soát và cập nhật; tên file nguồn/output cuối cùng được chốt sau khi inventory file local và nguồn Ingolstadt được xác minh.
+
+| File/thành phần hiện tại | Hành động dự kiến |
+| --- | --- |
+| `data/sample/README.md` | Viết lại mô tả study area, nguồn, license, CRS, snapshot và quy trình tái tạo cho Ingolstadt |
+| `data/sample/source/README.md` | Thay hướng dẫn nguồn Bến Thành bằng nguồn boundary/OSM/CityGML Ingolstadt và provenance |
+| `data/sample/source/hcm_boundary.geojson` | Thay bằng boundary Ingolstadt đã kiểm tra, đặt tên trung tính hoặc theo khu vực mới |
+| `data/sample/source/vietnam-latest.osm.pbf` | Không dùng nữa; thay bằng Germany PBF hoặc regional extract phù hợp, ưu tiên extract nhỏ |
+| `data/sample/processed/hcm_boundary.geojson` | Thay bằng boundary đã chuẩn hóa EPSG:4326 |
+| `data/sample/processed/hcm_buildings.geojson` | Thay bằng footprint Ingolstadt có external IDs ổn định |
+| `scripts/gis/prepare_osm_data.sh` | Bỏ URL/biến/tên HCMC hardcode; nhận dataset/AOI config rõ ràng và sinh outputs Ingolstadt |
+| `scripts/gis/import_sample_to_postgis.sh` | Bỏ tên file, count và region code hardcode; nhận manifest/config đã duyệt; thêm chế độ fresh-database import và kiểm tra target DB |
+| `scripts/gis/sql/kan14_preflight.sql` | Kiểm tra schema, CRS, geometry, identity, AOI và count theo manifest mới |
+| `scripts/gis/sql/kan14_import.sql` | Thay region code/name/source metadata; upsert chỉ trên database mới; không dùng import chồng lên volume Bến Thành |
+| `scripts/gis/sql/kan14_verify.sql` | Kiểm tra đúng region code Ingolstadt, footprint và số lượng theo manifest |
+| `.github/workflows/kan-14-postgis-import.yml` | Đổi workflow labels/inputs/count; không cho CI phá hủy volume production/local; dùng database test ephemeral |
+| `docker-compose.yml` | Định nghĩa volume mới có tên rõ ràng cho Ingolstadt, giữ volume Bến Thành độc lập; cấu hình qua biến hoặc profile để tránh vô tình mount nhầm |
+| `README.md` và tài liệu GIS | Đổi địa điểm, nguồn dữ liệu, hướng dẫn setup/import và attribution |
+| Frontend map defaults / fixtures / seed data | Rà soát tọa độ mặc định, camera, region selector, sample fixtures và test assertions đang gắn Bến Thành |
+| Backend config/tests | Rà soát region code, count, bounding box và dữ liệu test hardcode; không sửa SIR domain logic |
+
+Không thay các migration đã chạy trên volume cũ chỉ để đổi tên region hoặc đổi seed data. Migration là lịch sử schema. Database mới sẽ chạy migration hiện có; chỉ thêm migration mới nếu cần schema metadata asset 3D hoặc điều chỉnh contract thực sự cần thiết.
+
+### 11.3. Dataset Ingolstadt và liên kết LOD 3
+
+Tách rõ hai lớp dữ liệu:
+
+1. **Base GIS dataset:** boundary, footprint, external identity, building type và height/roof attributes khi nguồn cung cấp; geometry phải được chuẩn hóa về EPSG:4326 và giữ provenance.
+2. **LOD 3 asset dataset:** CityGML/IFC/scan-derived source và asset phân phối GLB/3D Tiles. Asset phải có mapping xác định tới đúng building record trong base GIS dataset.
+
+Không giả định các model LOD 3 mẫu ở Ingolstadt tự động có cùng ID với OSM. P3-01A phải lập mapping audit theo vị trí/footprint/nguồn tham chiếu; mapping không chắc chắn phải để unresolved, không tự gắn nhầm. Chỉ công trình có mapping đã kiểm định mới được hiển thị LOD 3 gắn với SIR building. Các footprint còn lại dùng LOD thấp hơn/fallback.
+
+Population vẫn là input thủ công theo building ID mới. Cần xác định lại population cohort cho Ingolstadt; không suy population từ diện tích footprint, số tầng, OSM tags hoặc dữ liệu mô hình kiến trúc.
+
+### 11.4. Database cutover và Docker volume
+
+Thực hiện theo thứ tự, có checkpoint/approval giữa backup và cutover:
+
+**Gate A — Inventory và backup volume Bến Thành**
+- [ ] Xác định chính xác Compose project name, container PostgreSQL, volume name thực tế, PostgreSQL image/version, DB name/user và trạng thái hiện tại.
+- [ ] Ghi nhận row counts và danh sách migrations đã áp dụng; ghi lại dataset/region code hiện tại.
+- [ ] Tạo logical backup bằng `pg_dump -Fc` và metadata bằng `pg_dumpall --globals-only` nếu cần giữ role/grants.
+- [ ] Dừng PostgreSQL sạch; tạo cold archive của volume cũ bằng helper container chỉ đọc volume.
+- [ ] Tạo SHA-256 cho dump và archive; kiểm tra `pg_restore --list` và `tar -tzf` thành công.
+- [ ] Không xóa, prune hoặc đổi tên volume cũ. Khởi động lại stack cũ nếu cutover chưa được phê duyệt.
+
+**Gate B — Tạo volume Ingolstadt độc lập**
+- [ ] Chọn tên volume tường minh, ví dụ `<compose-project>_postgres_data_ingolstadt`; tên thực tế phải được xác nhận từ Docker trước khi dùng.
+- [ ] Cập nhật Compose để service PostgreSQL mới mount volume Ingolstadt, trong khi volume Bến Thành vẫn tồn tại độc lập.
+- [ ] Không dùng `docker compose down -v`, `docker volume prune` hoặc lệnh xóa volume.
+- [ ] Start PostgreSQL mới và backend; chờ healthcheck.
+- [ ] Chạy SQLx migrations trên database trống; xác nhận PostGIS và schema/index cần thiết.
+
+**Gate C — Nạp dataset mới**
+- [ ] Nạp staging boundary/footprints.
+- [ ] Chạy preflight và kiểm tra manifest/count/CRS/geometry/duplicate IDs/AOI.
+- [ ] Import region Ingolstadt và buildings vào database mới trong transaction.
+- [ ] Kiểm tra không còn region/building Bến Thành trong database mới.
+- [ ] Kiểm tra count, extent, geometry validity, FK và truy vấn spatial index.
+- [ ] Nạp metadata LOD 3 sau khi mapping building ID đã được duyệt; không để asset mapping chưa xác thực ảnh hưởng base import.
+
+**Gate D — Dữ liệu mô phỏng và cutover ứng dụng**
+- [ ] Nhập population thủ công cho cohort Ingolstadt.
+- [ ] Tạo simulation run mới; không migrate simulation history Bến Thành sang building IDs mới.
+- [ ] Kiểm tra API region/buildings, map camera/default extent, pick building và spatial query.
+- [ ] Kiểm tra SIR/risk/hotspot trên dataset mới mà không đổi thuật toán.
+- [ ] Chỉ sau khi nghiệm thu mới chuyển cấu hình mặc định của app sang volume/dataset Ingolstadt.
+
+**Gate E — Rollback**
+- [ ] Rollback bằng cách dừng stack Ingolstadt và chuyển Compose/config về volume Bến Thành đã giữ nguyên.
+- [ ] Không restore dump lên volume cũ nếu volume cũ vẫn nguyên vẹn; ưu tiên giữ volume cũ bất biến.
+- [ ] Nếu volume cũ bị hỏng, restore logical dump vào volume mới riêng và xác minh trước khi thay thế.
+- [ ] Giữ cả backup dump và cold archive đến khi người dùng xác nhận có thể xóa; việc xóa backup là tác vụ riêng cần phê duyệt.
+
+### 11.5. Điều kiện nghiệm thu cutover
+
+- [ ] Backup logical và cold volume của Bến Thành tồn tại, checksum hợp lệ, có thể đọc; volume cũ vẫn còn trong Docker.
+- [ ] Volume PostgreSQL mới có tên riêng, không trùng volume cũ.
+- [ ] Database mới chạy đầy đủ migrations và PostGIS.
+- [ ] Database mới chỉ chứa study area Ingolstadt và dataset snapshot đã duyệt.
+- [ ] Không có building record nào được gắn LOD 3 asset bằng mapping không chắc chắn.
+- [ ] Population được nhập thủ công và simulation run mới được tạo.
+- [ ] API, Cesium map, SIR/risk/hotspot hoạt động trên dataset mới.
+- [ ] Có hướng dẫn rollback đã được kiểm tra ở mức an toàn; không xóa volume/backup cũ trong task này.
+
+### 11.6. Lưu ý vận hành an toàn
+
+- Không chạy các lệnh destructive như `docker compose down --volumes`, `docker volume rm`, `docker volume prune` trong task cutover.
+- Không chạy importer mới trên database Bến Thành đang vận hành.
+- Không thay password/credential bằng giá trị mẫu trong Compose; tiếp tục dùng biến môi trường/secrets hiện có.
+- Các lệnh PowerShell cụ thể chỉ được chốt sau Gate A khi đã xác định volume/container/project names thật trong môi trường người dùng.
+- Chưa tick bất kỳ checklist nào trong phần này cho đến khi có artifact/log hoặc kết quả xác minh tương ứng.
