@@ -104,12 +104,12 @@ Nếu thiếu provenance hoặc quyền sử dụng, asset không được đưa
 ### P3-01A — Khảo sát dữ liệu và chọn pilot
 
 - [x] Kiểm kê schema `buildings`, footprint, height/levels/roof tags và dữ liệu mẫu hiện có.
-- [ ] Chọn 3–10 công trình đại diện trong một khu vực nhỏ để pilot.
+- [x] Chọn 3–10 công trình đại diện trong một khu vực nhỏ để pilot. *(6 pilot one-to-one IoU≥0.74 — data/lod3/mapping-audit.md)*
 - [x] Kiểm kê dataset TUM LOD3 Road Space Models: file inventory, coverage, format, version CityGML thực tế, license CC BY-SA 4.0, attribution và hạn chế dữ liệu.
 - [x] Đối chiếu study area với coverage công bố khoảng 11.40–11.47°E, 48.76–48.79°N; chốt AOI theo vùng có dữ liệu thực tế, không mặc định toàn Ingolstadt có LOD3.
-- [ ] Xác định nguồn mô hình thực tế cho từng công trình (ưu tiên CityGML TUM; nguồn khác phải có provenance/license riêng).
+- [x] Xác định nguồn mô hình thực tế cho từng công trình (ưu tiên CityGML TUM; nguồn khác phải có provenance/license riêng). *(TUM CityGML cho cả 6 pilot)*
 - [x] Xác nhận giấy phép và quyền sử dụng dữ liệu.
-- [ ] Ghi rõ công trình nào có dữ liệu đủ để đạt LOD 3; công trình nào chỉ có thể đạt LOD thấp hơn.
+- [x] Ghi rõ công trình nào có dữ liệu đủ để đạt LOD 3; công trình nào chỉ có thể đạt LOD thấp hơn. *(55/59 model có GroundSurface + openings; 6 pilot LOD3; 381 OSM building còn lại LOD1/2 extrusion)*
 - [ ] Chốt tiêu chí nghiệm thu hình học và tọa độ trước khi phát triển.
 
 **Deliverable:** data inventory, danh sách pilot, nguồn dữ liệu và quyết định go/no-go.
@@ -123,7 +123,7 @@ Nếu thiếu provenance hoặc quyền sử dụng, asset không được đưa
 - [ ] Đây là tiêu chí nghiệm thu nội bộ, không tuyên bố thay thế định nghĩa/chứng nhận LOD chính thức của CityGML.
 - [ ] Chọn định dạng lưu trữ/trao đổi trung gian và định dạng phân phối cho pilot.
 - [ ] Xây dựng quy trình import/convert/validate/export có thể lặp lại.
-- [ ] Kiểm tra geometry validity, normals, units, scale, orientation, origin và coordinate transform.
+- [ ] Kiểm tra geometry validity, normals, units, scale, orientation, origin và coordinate transform. *(validity footprint: 6/55 invalid đã phát hiện và xử lý ST_MakeValid cho mapping; normals/units/scale còn lại khi convert)*
 - [ ] Kiểm tra model không bị lệch khỏi footprint/building tương ứng; thử mapping footprint OSM ↔ đáy model bằng IoU và sai lệch vị trí. Chọn ngưỡng sau khi đo trên mẫu đã đối chiếu thủ công; mapping mơ hồ phải để unresolved.
 - [ ] Tạo báo cáo provenance và validation cho từng asset.
 
