@@ -1,5 +1,10 @@
 # KAN-6 sample GIS data
 
+> **DEPRECATED (P3-00, 2026-12-08):** the operating study area has moved to the
+> Ingolstadt demo AOI (`data/ingolstadt/`). This Ben Thanh sample is kept for
+> historical reference only and is no longer imported. The Ben Thanh runtime
+> database lives on a different machine and is out of scope for P3-00.
+
 This folder contains reproducible source references and outputs for a compact urban GIS sample around Ben Thanh Market, District 1, Ho Chi Minh City.
 
 ## Agreed study area

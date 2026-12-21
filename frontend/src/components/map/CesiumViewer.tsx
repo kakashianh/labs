@@ -176,8 +176,9 @@ export default function CesiumViewer() {
       viewer.scene.requestRender()
     })
 
+    // P3-00: mặc định nhìn vào AOI demo Ingolstadt (phố cổ, trong cửa sổ TUM LOD3).
     viewer.camera.setView({
-      destination: Cesium.Cartesian3.fromDegrees(105.8342, 21.0278, 8000),
+      destination: Cesium.Cartesian3.fromDegrees(11.4205, 48.7625, 3000),
       orientation: {
         heading: 0,
         pitch: Cesium.Math.toRadians(-55),

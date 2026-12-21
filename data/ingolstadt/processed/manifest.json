@@ -1,0 +1,67 @@
+{
+  "generated_at_utc": "2026-12-21T08:48:15.534Z",
+  "aoi": {
+    "name": "Ingolstadt demo AOI (Altstadt window)",
+    "bbox": {
+      "minLon": 11.418,
+      "minLat": 48.76,
+      "maxLon": 11.423,
+      "maxLat": 48.765
+    },
+    "boundary_method": "locally defined rectangular AOI (TUM LOD3 window)",
+    "inside_tum_lod3_window": true,
+    "tum_lod3_window": {
+      "minLon": 11.4,
+      "maxLon": 11.47,
+      "minLat": 48.76,
+      "maxLat": 48.79
+    }
+  },
+  "source": {
+    "buildings_api_url": "https://api.openstreetmap.org/api/0.6/map?bbox=11.418,48.760,11.423,48.765",
+    "api": "OSM API 0.6 map call (snapshot at fetch time)",
+    "license": "ODbL 1.0, (c) OpenStreetMap contributors",
+    "raw_snapshot": "build/ingolstadt/aoi_map.osm",
+    "raw_snapshot_sha256": "b4cd9d52b164cf5045ea42628547bee4671b8a4c242d009d894c18ab0ad02676",
+    "reference_boundary": {
+      "url": "https://polygons.openstreetmap.fr/get_geojson.py?id=62381&params=0",
+      "osm_relation": 62381,
+      "file": "data/ingolstadt/source/ingolstadt_boundary.geojson",
+      "sha256": "98473a28e3e2f1bf5ba3337c561c3529adfcc49cfe69cabc804e422b09b57824",
+      "note": "reference only; the imported region is the locally defined AOI rectangle"
+    }
+  },
+  "outputs": {
+    "boundary": {
+      "file": "data/ingolstadt/processed/ingolstadt_aoi_boundary.geojson",
+      "sha256": "93010a82b2d008eeeef3d92c0e95ede09cc5adf7612cf4b0c2e6ae5d489540f8"
+    },
+    "buildings": {
+      "file": "data/ingolstadt/processed/ingolstadt_aoi_buildings.geojson",
+      "sha256": "819b07e3fa5eda9266fdb390d961e16495626fffe9878ad6fb6d5dbddc52fc34"
+    }
+  },
+  "expected": {
+    "region_code": "ing-aoi-demo-01",
+    "building_count": 392,
+    "buildings_extent": {
+      "minLon": 11.417798,
+      "maxLon": 11.4234787,
+      "minLat": 48.7601461,
+      "maxLat": 48.7653794
+    }
+  },
+  "preflight": {
+    "building_ways_total": 392,
+    "skipped_unclosed": 0,
+    "skipped_incomplete_nodes": 0,
+    "skipped_empty": 0,
+    "skipped_out_of_bounds": 3,
+    "building_relations_total": 3,
+    "relations_included": 3,
+    "relations_skipped_complex": 0,
+    "duplicate_external_ids": 0,
+    "duplicate_external_ids_ok": true
+  },
+  "crs": "EPSG:4326 (WGS84, lon/lat)"
+}

@@ -1,0 +1,47 @@
+{
+ "type": "FeatureCollection",
+ "name": "ingolstadt_aoi_boundary",
+ "xy_coordinate_resolution": 1e-7,
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Ingolstadt demo AOI (Altstadt window)",
+    "area_note": "Rectangular demo AOI 0.39 km (E-W) x 0.56 km (N-S) approx",
+    "center_lat": 48.7625,
+    "center_lon": 11.4205,
+    "boundary_method": "locally defined rectangular AOI (TUM LOD3 window)",
+    "source_reference": "https://www.openstreetmap.org/relation/62381 (city boundary used only as reference)"
+   },
+   "geometry": {
+    "type": "MultiPolygon",
+    "coordinates": [
+     [
+      [
+       [
+        11.418,
+        48.76
+       ],
+       [
+        11.423,
+        48.76
+       ],
+       [
+        11.423,
+        48.765
+       ],
+       [
+        11.418,
+        48.765
+       ],
+       [
+        11.418,
+        48.76
+       ]
+      ]
+     ]
+    ]
+   }
+  }
+ ]
+}

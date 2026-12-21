@@ -1,5 +1,38 @@
 # GIS data preparation
 
+> **P3-00 (2026-12-08):** the operating study area is now the **Ingolstadt demo
+> AOI**. Use the new P3-00 pipeline below. The KAN-6/KAN-14 HCMC pipeline and
+> `data/sample/` remain here for historical reference and are deprecated.
+
+## P3-00 — Ingolstadt demo AOI pipeline (current)
+
+Reproducible, low-bandwidth pipeline: buildings come from the **OSM API 0.6 map
+**call** over a small bbox (~0.4 × 0.6 km inside the TUM LOD3 coverage window in
+central Ingolstadt) — no Geofabrik PBF download. Tools: Node.js (stdlib only)
+and Dockerized `psql` (postgres:17-alpine); the target is the **Neon** PostGIS
+database given by `DATABASE_URL` in `.env`.
+
+```bash
+node scripts/gis/prepare_aoi_osm.js      # fetch/build AOI GeoJSON + manifest + preflight
+node scripts/gis/export_staging_csv.js   # staging CSV for psql \copy
+bash scripts/gis/import_aoi_to_postgis.sh validate
+bash scripts/gis/import_aoi_to_postgis.sh apply --yes
+```
+
+Outputs and provenance: `data/ingolstadt/processed/manifest.json` (source URL,
+timestamp, SHA-256 checksums, expected counts/extent, preflight report),
+`data/ingolstadt/processed/ingolstadt_aoi_boundary.geojson` (locally defined
+rectangular AOI) and `ingolstadt_aoi_buildings.geojson` (MultiPolygon,
+EPSG:4326, external IDs `way/<id>` / `relation/<id>`). Region code:
+`ing-aoi-demo-01`. Reference city boundary: OSM relation 62381 (kept in
+`data/ingolstadt/source/`, not imported as the operating region).
+
+SQL steps: `scripts/gis/sql/p300_preflight.sql`, `p300_import.sql`,
+`p300_verify.sql` (adapted from the KAN-14 pipeline; adds a fresh-target guard
+and a no-Ben-Thanh check).
+
+## KAN-6 — HCMC sample pipeline (deprecated)
+
 KAN-6 prepares 2D building footprints from OpenStreetMap for an approximately 1 km² sample area around Ben Thanh Market, District 1, Ho Chi Minh City.
 
 ## Study area

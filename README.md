@@ -76,21 +76,19 @@ cd labs
 
 ### 2. Configure environment variables
 
-Create a root-level Compose environment file from the backend example:
+Create a root-level Compose environment file:
 
 ```bash
-cp backend/.env.example .env
+cp .env.example .env
 ```
 
-Set a strong local value for `POSTGRES_PASSWORD` in `.env`. Do not commit this file or share real credentials.
+Since P3-00 the study area is the small Ingolstadt demo AOI and the PostgreSQL/PostGIS database runs on **Neon** (cloud) — there is no local Postgres container. Put the Neon connection string (pooled URL, `?sslmode=require`) into `DATABASE_URL` in `.env`. Do not commit this file or share real credentials.
 
 The Compose stack uses these variables:
 
 | Variable | Default / purpose |
 | --- | --- |
-| `POSTGRES_USER` | `appuser` |
-| `POSTGRES_PASSWORD` | Required secret; set locally |
-| `POSTGRES_DB` | `appdb` |
+| `DATABASE_URL` | Required Neon PostGIS connection string |
 | `RUST_LOG` | `backend=debug,tower_http=debug` |
 
 ### 3. Start backend services
@@ -101,11 +99,10 @@ docker compose up --build -d
 
 This starts:
 
-- PostgreSQL with PostGIS on `localhost:5432`
 - Redis on `localhost:6379`
 - Rust/Axum API on `localhost:8000`
 
-The backend waits for PostgreSQL and applies SQLx migrations during startup.
+The backend connects to Neon PostgreSQL/PostGIS using `DATABASE_URL` and applies SQLx migrations during startup.
 
 To follow service logs:
 
@@ -119,11 +116,7 @@ To stop the services:
 docker compose down
 ```
 
-To remove the local database volume as well (this permanently deletes local database data):
-
-```bash
-docker compose down -v
-```
+Note: the database is external (Neon); `docker compose down` never deletes Neon data.
 
 ### 4. Configure and run the frontend
 
@@ -186,6 +179,27 @@ The Axum service listens on port `8000`. The API is organized around these capab
 | Hotspots | Connected clusters of candidate buildings and their spatial geometry |
 
 The OpenAPI specification is maintained in `backend/openapi/openapi.json`. Use that file as the source of truth for request schemas, response schemas, and endpoint details.
+
+## Study area and GIS data (P3-00)
+
+The operating study area is the **Ingolstadt demo AOI** (Altstadt window, region code `ing-aoi-demo-01`): a ~0.4 × 0.6 km rectangle inside the published TUM LOD3 coverage window (11.40–11.47°E, 48.76–48.79°N). Building footprints come from OpenStreetMap (ODbL, © OpenStreetMap contributors) via the OSM API 0.6 map call.
+
+To rebuild and import the AOI dataset:
+
+```bash
+# 1. Snapshot the AOI buildings from the OSM API and run the offline preflight
+#    (writes data/ingolstadt/processed/*.geojson + manifest.json)
+node scripts/gis/prepare_aoi_osm.js
+node scripts/gis/export_staging_csv.js
+
+# 2. Validate (staging only) and then apply into the target PostGIS database
+bash scripts/gis/import_aoi_to_postgis.sh validate
+bash scripts/gis/import_aoi_to_postgis.sh apply --yes
+```
+
+The manifest records the source URL, fetch timestamp, checksums, expected counts and extent. Population is **manual simulation input** (demo values, provenance recorded in `data/ingolstadt/processed/manifest.json` and the import report) — it is never inferred from geometry.
+
+The former Ben Thanh (HCMC) sample data lives in `data/sample/` and is kept for historical reference only; it is deprecated and no longer imported. The Ben Thanh runtime database is hosted on a different machine and is out of scope for P3-00.
 
 ## Spatial and simulation model
 
@@ -256,3 +270,5 @@ The repository is developed in phases. Implementation plans and task-level progr
 ## License
 
 No license file is currently defined in this repository. Unless a license is added, all rights remain with the repository owner and reuse should not be assumed.
+
+D:\source-code\labs>npx free-pi-cli --continue
