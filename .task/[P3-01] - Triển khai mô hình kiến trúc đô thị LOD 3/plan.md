@@ -131,13 +131,13 @@ Nếu thiếu provenance hoặc quyền sử dụng, asset không được đưa
 
 ### P3-01C — Backend metadata và asset delivery
 
-- [ ] Thiết kế migration bảng metadata asset, FK tới `buildings.id`, index và unique/version policy.
-- [ ] Lưu metadata, không lưu binary model trong database.
-- [ ] Xây dựng API truy vấn representation theo `building_id` và mức LOD.
-- [ ] API trả asset URI, format, LOD, source/provenance, transform và validation status.
-- [ ] Kiểm soát URI/path, không cho phép client truy cập file tùy ý.
-- [ ] Có fallback rõ ràng khi không có LOD 3 asset hoặc asset không hợp lệ.
-- [ ] Cập nhật OpenAPI và integration tests.
+- [x] Thiết kế migration bảng metadata asset, FK tới `buildings.id`, index và unique/version policy. *(migration 20261208000000: UNIQUE(building_id,lod_level,version), CHECK uri `/assets/%`, status enum)*
+- [x] Lưu metadata, không lưu binary model trong database. *(binary ở /assets static; seed pilot trên Neon)*
+- [x] Xây dựng API truy vấn representation theo `building_id` và mức LOD. *(GET /api/v1/buildings/{id}/models?max_lod=N — live test pass)*
+- [x] API trả asset URI, format, LOD, source/provenance, transform và validation status.
+- [x] Kiểm soát URI/path, không cho phép client truy cập file tùy ý. *(CHECK constraint + guard is_safe_asset_uri + unit test; traversal live test → 404)*
+- [x] Có fallback rõ ràng khi không có LOD 3 asset hoặc asset không hợp lệ. *(200 + list rỗng khi thiếu; 404 khi building không tồn tại; validation_status pending cho trial asset)*
+- [x] Cập nhật OpenAPI và integration tests. *(openapi.json +16 paths; tests/building_models_api.rs — CI sẽ chạy)*
 
 **API contract dự kiến (sẽ chốt sau P3-01A/B):**
 

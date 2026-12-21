@@ -23,6 +23,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 COPY --from=builder /app/target/release/backend ./backend
+# P3-01C: static LOD model assets served by ServeDir (ASSETS_DIR, default `assets`).
+COPY assets ./assets
 
 EXPOSE 8000
 ENV RUST_LOG=backend=info,tower_http=info

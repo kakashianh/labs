@@ -1122,6 +1122,123 @@
           }
         }
       }
+    },
+    "/api/v1/buildings/{building_id}/models": {
+      "get": {
+        "tags": [
+          "Buildings"
+        ],
+        "summary": "List LOD model assets of a building",
+        "description": "P3-01C: returns architectural model asset metadata (no binary in JSON). Assets are served from /assets/** static storage. Falls back to an empty list when the building has no model; 404 when the building does not exist.",
+        "parameters": [
+          {
+            "name": "building_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "max_lod",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3
+            },
+            "description": "Upper bound on the returned LOD level (default 3)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Asset metadata list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "lod_level": {
+                            "type": "integer",
+                            "enum": [
+                              1,
+                              2,
+                              3
+                            ]
+                          },
+                          "format": {
+                            "type": "string",
+                            "enum": [
+                              "glb",
+                              "gltf",
+                              "cityjson"
+                            ]
+                          },
+                          "asset_uri": {
+                            "type": "string",
+                            "description": "Server-relative URI under /assets/"
+                          },
+                          "source_type": {
+                            "type": "string"
+                          },
+                          "source_reference": {
+                            "type": "string"
+                          },
+                          "source_crs": {
+                            "type": "string"
+                          },
+                          "model_transform": {
+                            "type": "object",
+                            "nullable": true
+                          },
+                          "version": {
+                            "type": "integer"
+                          },
+                          "validation_status": {
+                            "type": "string",
+                            "enum": [
+                              "pending",
+                              "validated",
+                              "rejected"
+                            ]
+                          },
+                          "license": {
+                            "type": "string"
+                          },
+                          "attribution": {
+                            "type": "string"
+                          },
+                          "known_limitations": {
+                            "type": "string",
+                            "nullable": true
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid max_lod"
+          },
+          "404": {
+            "description": "Building not found"
+          }
+        }
+      }
     }
   },
   "components": {
