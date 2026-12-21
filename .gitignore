@@ -23,3 +23,6 @@ data/sample/processed/*.gpkg-shm
 .DS_Store
 .vscode/*
 .idea/
+
+# P3-00 local processing artifacts (raw OSM snapshot regenerable via manifest URL)
+build/

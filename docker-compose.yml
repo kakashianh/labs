@@ -1,21 +1,4 @@
 services:
-  postgres:
-    image: postgis/postgis:16-3.5
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-appuser}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Configure POSTGRES_PASSWORD in GitHub Actions or Codespaces Secrets}
-      POSTGRES_DB: ${POSTGRES_DB:-appdb}
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
   redis:
     image: redis:7-alpine
     restart: unless-stopped
@@ -33,23 +16,14 @@ services:
       dockerfile: deployment/Dockerfile
     restart: unless-stopped
     environment:
-      # Pass credentials separately so SQLx handles URL-reserved password characters safely.
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: 5432
-      POSTGRES_USER: ${POSTGRES_USER:-appuser}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Configure POSTGRES_PASSWORD in GitHub Actions or Codespaces Secrets}
-      POSTGRES_DB: ${POSTGRES_DB:-appdb}
       REDIS_URL: redis://redis:6379
-      HOST: 0.0.0.0
-      PORT: 8000
-      RUST_LOG: ${RUST_LOG:-backend=debug,tower_http=debug}
+      # P3-00 (rev 2, theo yêu cầu người dùng 2026-12-08): dữ liệu chỉ lưu trên
+      # PostGIS Neon (cloud). Không chạy postgres container local.
+      # backend/src/main.rs::postgres_connect_options dùng DATABASE_URL khi
+      # không có POSTGRES_PASSWORD trong môi trường — giữ nguyên điều đó.
+      DATABASE_URL: ${DATABASE_URL:?Thiếu DATABASE_URL - tạo file .env với chuỗi kết nối Neon (xem .env.example)}
     ports:
       - "8000:8000"
     depends_on:
-      postgres:
-        condition: service_healthy
       redis:
         condition: service_healthy
-
-volumes:
-  postgres_data:
