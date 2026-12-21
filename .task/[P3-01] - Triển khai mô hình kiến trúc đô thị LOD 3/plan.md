@@ -121,8 +121,8 @@ Nếu thiếu provenance hoặc quyền sử dụng, asset không được đưa
 - [ ] Chốt project-specific profile Street-facing façade LOD3: đánh giá mặt đứng hướng đường và chi tiết kiến trúc hiện diện trong nguồn; không yêu cầu mọi mặt khuất/phía sau, mái, ống khói, máng xối hoặc chi tiết dataset không cung cấp.
 - [ ] Ghi riêng semantic feature có/không có trong nguồn (WallSurface, RoofSurface, GroundSurface, Door, Window, balcony, dormer, chimney, gutter...). Không tự dựng phần thiếu rồi ghi là dữ liệu đo đạc.
 - [ ] Đây là tiêu chí nghiệm thu nội bộ, không tuyên bố thay thế định nghĩa/chứng nhận LOD chính thức của CityGML.
-- [ ] Chọn định dạng lưu trữ/trao đổi trung gian và định dạng phân phối cho pilot.
-- [ ] Xây dựng quy trình import/convert/validate/export có thể lặp lại.
+- [x] Chọn định dạng lưu trữ/trao đổi trung gian và định dạng phân phối cho pilot. *(trial thành công: CityGML 2.0 → CityJSON 2.0 (citygml-tools v2.5.0) → GLB/OBJ (cjio + module triangle); GLB 211KB/2444 tris giữ semantics theo node — data/lod3/pilot-trial/)*
+- [ ] Xây dựng quy trình import/convert/validate/export có thể lặp lại. *(pipeline script có: convert_pilot_gltf.sh — còn thiếu bước validate tự động)*
 - [ ] Kiểm tra geometry validity, normals, units, scale, orientation, origin và coordinate transform. *(validity footprint: 6/55 invalid đã phát hiện và xử lý ST_MakeValid cho mapping; normals/units/scale còn lại khi convert)*
 - [ ] Kiểm tra model không bị lệch khỏi footprint/building tương ứng; thử mapping footprint OSM ↔ đáy model bằng IoU và sai lệch vị trí. Chọn ngưỡng sau khi đo trên mẫu đã đối chiếu thủ công; mapping mơ hồ phải để unresolved.
 - [ ] Tạo báo cáo provenance và validation cho từng asset.
