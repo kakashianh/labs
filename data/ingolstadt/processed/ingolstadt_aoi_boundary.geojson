@@ -6,10 +6,10 @@
   {
    "type": "Feature",
    "properties": {
-    "name": "Ingolstadt demo AOI (Altstadt window)",
-    "area_note": "Rectangular demo AOI 0.39 km (E-W) x 0.56 km (N-S) approx",
-    "center_lat": 48.7625,
-    "center_lon": 11.4205,
+    "name": "Ingolstadt demo AOI (Altstadt + TUM LOD3 strip)",
+    "area_note": "Rectangular demo AOI 0.39 km (E-W) x 0.67 km (N-S) approx",
+    "center_lat": 48.761,
+    "center_lon": 11.4235,
     "boundary_method": "locally defined rectangular AOI (TUM LOD3 window)",
     "source_reference": "https://www.openstreetmap.org/relation/62381 (city boundary used only as reference)"
    },
@@ -19,24 +19,24 @@
      [
       [
        [
-        11.418,
-        48.76
+        11.421,
+        48.758
        ],
        [
-        11.423,
-        48.76
+        11.426,
+        48.758
        ],
        [
-        11.423,
-        48.765
+        11.426,
+        48.764
        ],
        [
-        11.418,
-        48.765
+        11.421,
+        48.764
        ],
        [
-        11.418,
-        48.76
+        11.421,
+        48.758
        ]
       ]
      ]

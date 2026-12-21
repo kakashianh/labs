@@ -1,12 +1,12 @@
 {
-  "generated_at_utc": "2026-12-21T08:48:15.534Z",
+  "generated_at_utc": "2026-12-21T12:53:25.465Z",
   "aoi": {
-    "name": "Ingolstadt demo AOI (Altstadt window)",
+    "name": "Ingolstadt demo AOI (Altstadt + TUM LOD3 strip)",
     "bbox": {
-      "minLon": 11.418,
-      "minLat": 48.76,
-      "maxLon": 11.423,
-      "maxLat": 48.765
+      "minLon": 11.421,
+      "minLat": 48.758,
+      "maxLon": 11.426,
+      "maxLat": 48.764
     },
     "boundary_method": "locally defined rectangular AOI (TUM LOD3 window)",
     "inside_tum_lod3_window": true,
@@ -18,11 +18,11 @@
     }
   },
   "source": {
-    "buildings_api_url": "https://api.openstreetmap.org/api/0.6/map?bbox=11.418,48.760,11.423,48.765",
+    "buildings_api_url": "https://api.openstreetmap.org/api/0.6/map?bbox=11.421,48.758,11.426,48.764",
     "api": "OSM API 0.6 map call (snapshot at fetch time)",
     "license": "ODbL 1.0, (c) OpenStreetMap contributors",
     "raw_snapshot": "build/ingolstadt/aoi_map.osm",
-    "raw_snapshot_sha256": "b4cd9d52b164cf5045ea42628547bee4671b8a4c242d009d894c18ab0ad02676",
+    "raw_snapshot_sha256": "b81799ee51da508a681e2f9addc0b1d14dacbfb11401155159d1ccc94bbe9a2d",
     "reference_boundary": {
       "url": "https://polygons.openstreetmap.fr/get_geojson.py?id=62381&params=0",
       "osm_relation": 62381,
@@ -34,31 +34,31 @@
   "outputs": {
     "boundary": {
       "file": "data/ingolstadt/processed/ingolstadt_aoi_boundary.geojson",
-      "sha256": "93010a82b2d008eeeef3d92c0e95ede09cc5adf7612cf4b0c2e6ae5d489540f8"
+      "sha256": "5a5f85aca089820bab8e20540e764ccb97b54d5d43f1c83f79a9750ffe1f8a76"
     },
     "buildings": {
       "file": "data/ingolstadt/processed/ingolstadt_aoi_buildings.geojson",
-      "sha256": "819b07e3fa5eda9266fdb390d961e16495626fffe9878ad6fb6d5dbddc52fc34"
+      "sha256": "9569c077a6e8264a542198c941d2424ff61bfa508128d850794a0f39d6bbc9a0"
     }
   },
   "expected": {
     "region_code": "ing-aoi-demo-01",
-    "building_count": 392,
+    "building_count": 387,
     "buildings_extent": {
-      "minLon": 11.417798,
-      "maxLon": 11.4234787,
-      "minLat": 48.7601461,
-      "maxLat": 48.7653794
+      "minLon": 11.4207209,
+      "maxLon": 11.4263413,
+      "minLat": 48.7577398,
+      "maxLat": 48.7641335
     }
   },
   "preflight": {
-    "building_ways_total": 392,
+    "building_ways_total": 386,
     "skipped_unclosed": 0,
     "skipped_incomplete_nodes": 0,
     "skipped_empty": 0,
-    "skipped_out_of_bounds": 3,
-    "building_relations_total": 3,
-    "relations_included": 3,
+    "skipped_out_of_bounds": 0,
+    "building_relations_total": 1,
+    "relations_included": 1,
     "relations_skipped_complex": 0,
     "duplicate_external_ids": 0,
     "duplicate_external_ids_ok": true

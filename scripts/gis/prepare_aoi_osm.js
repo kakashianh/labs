@@ -24,13 +24,15 @@ const OUT_DIR = path.join(ROOT, 'data', 'ingolstadt', 'processed');
 
 // AOI demo — phố cổ Ingolstadt, trong cửa sổ TUM LOD3 (11.40–11.47E, 48.76–48.79N).
 const AOI = {
-  name: 'Ingolstadt demo AOI (Altstadt window)',
-  bbox: { minLon: 11.418, minLat: 48.76, maxLon: 11.423, maxLat: 48.765 },
+  name: 'Ingolstadt demo AOI (Altstadt + TUM LOD3 strip)',
+  // P3-01A: AOI được mở rộng/định vị lại theo coverage LOD3 THỰC TẾ của dataset
+  // TUM (envelope 11.42224-11.42504E, 48.75864-48.76300N, EPSG:25832 -> WGS84).
+  bbox: { minLon: 11.421, minLat: 48.758, maxLon: 11.426, maxLat: 48.764 },
   boundary_method: 'locally defined rectangular AOI (TUM LOD3 window)',
   source_reference: 'https://www.openstreetmap.org/relation/62381 (city boundary used only as reference)',
 };
 
-const SOURCE_URL = 'https://api.openstreetmap.org/api/0.6/map?bbox=11.418,48.760,11.423,48.765';
+const SOURCE_URL = 'https://api.openstreetmap.org/api/0.6/map?bbox=11.421,48.758,11.426,48.764';
 
 function sha256(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');

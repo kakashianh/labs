@@ -103,16 +103,18 @@ Nếu thiếu provenance hoặc quyền sử dụng, asset không được đưa
 
 ### P3-01A — Khảo sát dữ liệu và chọn pilot
 
-- [ ] Kiểm kê schema `buildings`, footprint, height/levels/roof tags và dữ liệu mẫu hiện có.
+- [x] Kiểm kê schema `buildings`, footprint, height/levels/roof tags và dữ liệu mẫu hiện có.
 - [ ] Chọn 3–10 công trình đại diện trong một khu vực nhỏ để pilot.
-- [ ] Kiểm kê dataset TUM LOD3 Road Space Models: file inventory, coverage, format, version CityGML thực tế, license CC BY-SA 4.0, attribution và hạn chế dữ liệu.
-- [ ] Đối chiếu study area với coverage công bố khoảng 11.40–11.47°E, 48.76–48.79°N; chốt AOI theo vùng có dữ liệu thực tế, không mặc định toàn Ingolstadt có LOD3.
+- [x] Kiểm kê dataset TUM LOD3 Road Space Models: file inventory, coverage, format, version CityGML thực tế, license CC BY-SA 4.0, attribution và hạn chế dữ liệu.
+- [x] Đối chiếu study area với coverage công bố khoảng 11.40–11.47°E, 48.76–48.79°N; chốt AOI theo vùng có dữ liệu thực tế, không mặc định toàn Ingolstadt có LOD3.
 - [ ] Xác định nguồn mô hình thực tế cho từng công trình (ưu tiên CityGML TUM; nguồn khác phải có provenance/license riêng).
-- [ ] Xác nhận giấy phép và quyền sử dụng dữ liệu.
+- [x] Xác nhận giấy phép và quyền sử dụng dữ liệu.
 - [ ] Ghi rõ công trình nào có dữ liệu đủ để đạt LOD 3; công trình nào chỉ có thể đạt LOD thấp hơn.
 - [ ] Chốt tiêu chí nghiệm thu hình học và tọa độ trước khi phát triển.
 
 **Deliverable:** data inventory, danh sách pilot, nguồn dữ liệu và quyết định go/no-go.
+
+> **Kết quả P3-01A (2026-12-08):** GO. Xem `data/lod3/inventory.md` — nguồn chốt: TUM LOD3 building models (59 buildings, CityGML 2.0, EPSG:25832, CC BY-SA 4.0, checksum `f0ae3e90…`); AOI đã đổi thành 11.421–11.426°E × 48.758–48.764°N và tái import 387 buildings OSM vào Neon; simulation demo tái lập thành công. Việc còn lại của A: chọn 3–10 pilot sau khi mapping footprint ↔ model (P3-01B).
 
 ### P3-01B — Chuẩn hóa mô hình và pipeline asset
 
