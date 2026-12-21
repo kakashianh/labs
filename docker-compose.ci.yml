@@ -1,0 +1,35 @@
+# CI-only override: adds an ephemeral local PostGIS so the P3-00 import
+# pipeline can be validated in GitHub Actions without touching Neon.
+# The real stack (docker-compose.yml) stays Neon-only by design.
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d --build backend
+services:
+  postgres:
+    image: postgis/postgis:17-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: appdb
+      POSTGRES_USER: appuser
+      POSTGRES_PASSWORD: app
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U appuser -d appdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  backend:
+    environment:
+      # Point the backend at the ephemeral CI PostGIS instead of Neon.
+      DATABASE_URL: postgres://appuser:app@postgres:5432/appdb
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: appuser
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: appdb
+    depends_on:
+      postgres:
+        condition: service_healthy

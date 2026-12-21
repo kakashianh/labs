@@ -1,4 +1,4 @@
-name: KAN-14 PostGIS sample import
+name: P3-00 PostGIS AOI import (was KAN-14)
 
 on:
   push:
@@ -9,9 +9,10 @@ on:
       - "project/3D-map-medical"
     paths:
       - "scripts/gis/**"
-      - "data/sample/processed/**"
+      - "data/ingolstadt/**"
       - "backend/src/db/migrations/**"
       - "docker-compose.yml"
+      - "docker-compose.ci.yml"
       - ".github/workflows/kan-14-postgis-import.yml"
   workflow_dispatch:
 
@@ -20,39 +21,57 @@ permissions:
 
 jobs:
   import-integration:
-    name: Validate and import KAN-6 sample into PostGIS
+    name: Validate and import Ingolstadt AOI into ephemeral PostGIS
     runs-on: ubuntu-latest
     env:
-      POSTGRES_USER: appuser
-      POSTGRES_PASSWORD: apppassword
-      POSTGRES_DB: appdb
-      EXPECTED_BUILDINGS: "431"
+      # The CI PostGIS is ephemeral and reachable on the mapped host port.
+      DATABASE_URL: postgres://appuser:app@127.0.0.1:5432/appdb?sslmode=disable
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install GDAL with PostgreSQL driver
+      - name: Snapshot Ingolstadt AOI buildings from the OSM API
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes gdal-bin
-          ogrinfo --formats | grep PostgreSQL
+          mkdir -p build/ingolstadt
+          curl --fail --location --retry 3 --retry-delay 5 \
+            --user-agent "labs-p3-00-ci/1.0 (CI validation)" \
+            --output build/ingolstadt/aoi_map.osm \
+            "https://api.openstreetmap.org/api/0.6/map?bbox=11.418,48.760,11.423,48.765"
+          test -s build/ingolstadt/aoi_map.osm
+          sha256sum build/ingolstadt/aoi_map.osm | tee build/ingolstadt/aoi_map.sha256
 
-      - name: Prepare backend environment
-        run: cp backend/.env.example backend/.env
+      - name: Build AOI GeoJSON, manifest and staging CSV
+        run: |
+          node scripts/gis/prepare_aoi_osm.js
+          node scripts/gis/export_staging_csv.js
 
-      - name: Start PostGIS and run KAN-13 migrations
-        run: docker compose up -d --build --wait --wait-timeout 180 postgres backend
+      - name: Start ephemeral PostGIS and run backend migrations
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.ci.yml \
+            up -d --build --wait --wait-timeout 300 backend
+          docker compose -f docker-compose.yml -f docker-compose.ci.yml ps
 
-      - name: Run KAN-14 pre-import validation
-        run: bash scripts/gis/import_sample_to_postgis.sh validate
+      - name: Pre-import validation (staging only)
+        run: bash scripts/gis/import_aoi_to_postgis.sh validate
 
-      - name: Import, verify and test idempotency
-        run: bash scripts/gis/import_sample_to_postgis.sh apply --yes
+      - name: Import, verify (includes no-Ben-Thanh guard)
+        run: bash scripts/gis/import_aoi_to_postgis.sh apply --yes
+
+      - name: API smoke check through the backend
+        run: |
+          for i in $(seq 1 30); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/v1/regions || true)"
+            if [ "$code" = "200" ]; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8000/api/v1/regions | grep -q "ing-aoi-demo-01"
+          curl -fsS "http://127.0.0.1:8000/api/v1/buildings?page_size=1" | grep -q "way/\|relation/"
 
       - name: Print service logs on failure
         if: failure()
-        run: docker compose logs postgres backend
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.ci.yml logs backend postgres
 
-      - name: Stop services
+      - name: Stop services (ephemeral CI data is disposable; never a real volume)
         if: always()
-        run: docker compose down --volumes --remove-orphans
+        run: docker compose -f docker-compose.yml -f docker-compose.ci.yml down --remove-orphans
