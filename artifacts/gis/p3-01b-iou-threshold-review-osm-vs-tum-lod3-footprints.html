@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>P3-01B — Đối chiếu footprint OSM ↔ TUM LOD3</title>
+<style>
+  body{margin:0;background:#0d1526;color:#e2e8f0;font-family:system-ui,Segoe UI,Arial}
+  header{padding:16px 24px}
+  h1{font-size:18px;margin:0 0 6px}
+  p{margin:0;color:#94a3b8;font-size:13px}
+  .legend{display:flex;gap:18px;padding:10px 24px;font-size:13px}
+  .sw{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:6px}
+  .frame{padding:0 24px 24px}
+  img{max-width:100%;border:1px solid #1e293b;border-radius:8px}
+  table{border-collapse:collapse;margin:16px 24px;font-size:13px}
+  td,th{border:1px solid #1e293b;padding:6px 10px;text-align:left}
+  th{background:#16213a}
+</style></head>
+<body>
+<header>
+  <h1>P3-01B — Đối chiếu footprint: OSM (xám) vs TUM LOD3 model (màu)</h1>
+  <p>AOI 11.421–11.426°E × 48.758–48.764°N · 387 OSM buildings · 55 model footprints · ngưỡng provisional 0.55/0.30</p>
+</header>
+<div class="legend">
+  <span><span class="sw" style="background:#22c55e"></span>6 pilot (one-to-one)</span>
+  <span><span class="sw" style="background:#eab308"></span>mapped IoU ≥ 0.55</span>
+  <span><span class="sw" style="background:#ef4444"></span>ambiguous / unresolved</span>
+  <span><span class="sw" style="background:#31445f"></span>OSM building không có model</span>
+</div>
+<div class="frame"><img src="overlay-check.svg" alt="Overlay OSM vs LOD3 footprints"></div>
+<table>
+  <tr><th>#</th><th>CityGML gml_id</th><th>dataAvailable</th><th>OSM building_id</th><th>IoU</th></tr>
+  <tr><td>1</td><td>UUID_b7042412-f37d-48a0-b9bc-478f2dbba01c</td><td>Sufficient</td><td>way/188584316</td><td>0.7450</td></tr>
+  <tr><td>2</td><td>4018212</td><td>—</td><td>way/184065664</td><td>0.9639</td></tr>
+  <tr><td>3</td><td>0000000</td><td>NotSufficient</td><td>way/102818929</td><td>0.9502</td></tr>
+  <tr><td>4</td><td>4018206</td><td>—</td><td>way/184065645</td><td>0.9158</td></tr>
+  <tr><td>5</td><td>4018270</td><td>—</td><td>way/173915494</td><td>0.9140</td></tr>
+  <tr><td>6</td><td>4018216</td><td>—</td><td>way/188584408</td><td>0.9076</td></tr>
+</table>
+<p style="padding:0 24px;color:#64748b;font-size:12px">Yêu cầu duyệt: nếu overlay cho thấy các cặp pilot khớp hình khối (cùng footprint, lệch &lt; ~1 m) thì chốt ngưỡng mapped = 0.55, ambiguous = 0.30. Red clusters = model trỏ vào OSM lớn gồm nhiều part (6 trường hợp multi-match) — xử lý riêng ở P3-01C.</p>
+</body></html></arg_value><arg_key>file</arg_key>="p301b-iou-threshold-review"
