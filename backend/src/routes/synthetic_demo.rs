@@ -386,6 +386,14 @@ pub async fn cleanup_synthetic_demo(
                JOIN public.simulation_runs sr ON sr.id = fs.simulation_id
                WHERE b.synthetic_demo_run_id = $1
                  AND (sr.request_id IS DISTINCT FROM $1 OR sr.simulation_mode <> 'floor')
+               UNION ALL
+               SELECT 1
+               FROM public.simulation_floor_results fr
+               JOIN public.floors f ON f.id = fr.floor_id
+               JOIN public.buildings b ON b.id = f.building_id
+               JOIN public.simulation_runs sr ON sr.id = fr.simulation_id
+               WHERE b.synthetic_demo_run_id = $1
+                 AND (sr.request_id IS DISTINCT FROM $1 OR sr.simulation_mode <> 'floor')
            )"#,
     )
     .bind(run_id)
