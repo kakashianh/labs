@@ -10,7 +10,7 @@ use crate::{
 use axum::{
     extract::State,
     http::{HeaderMap, StatusCode},
-    routing::post,
+    routing::{delete, post},
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
@@ -50,10 +50,15 @@ pub struct ProvisionSyntheticDemoResponse {
 }
 
 pub fn router() -> Router<AppState> {
-    Router::new().route(
-        "/api/v1/internal/p3-02g/synthetic-demo/provision",
-        post(provision_synthetic_demo),
-    )
+    Router::new()
+        .route(
+            "/api/v1/internal/p3-02g/synthetic-demo/provision",
+            post(provision_synthetic_demo),
+        )
+        .route(
+            "/api/v1/internal/p3-02g/synthetic-demo/runs/:run_id",
+            delete(cleanup_synthetic_demo),
+        )
 }
 
 fn token_matches(expected: &[u8], supplied: &[u8]) -> bool {
@@ -327,6 +332,133 @@ pub async fn provision_synthetic_demo(
             geometry_kind: "schematic_not_surveyed",
         }),
     ))
+}
+
+
+#[derive(Debug, Serialize)]
+pub struct CleanupSyntheticDemoResponse {
+    pub run_id: Uuid,
+    pub deleted_simulations: u64,
+    pub deleted_snapshots: u64,
+    pub deleted_floors: u64,
+    pub deleted_buildings: u64,
+    pub deleted_regions: u64,
+}
+
+/// Delete only rows owned by the exact synthetic demo run. The operation is
+/// intentionally separate from provisioning and requires the same secret.
+pub async fn cleanup_synthetic_demo(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Path(run_id): axum::extract::Path<Uuid>,
+) -> Result<Json<CleanupSyntheticDemoResponse>> {
+    authorize(&headers)?;
+    let mut tx = state.db.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(run_id.to_string())
+        .execute(&mut *tx)
+        .await?;
+
+    let region_id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT region_id FROM public.p3_02g_demo_runs WHERE run_id = $1",
+    )
+    .bind(run_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(region_id) = region_id else {
+        tx.commit().await?;
+        return Ok(Json(CleanupSyntheticDemoResponse {
+            run_id,
+            deleted_simulations: 0,
+            deleted_snapshots: 0,
+            deleted_floors: 0,
+            deleted_buildings: 0,
+            deleted_regions: 0,
+        }));
+    };
+
+    let external_simulation_reference: bool = sqlx::query_scalar(
+        r#"SELECT EXISTS (
+               SELECT 1
+               FROM public.simulation_floor_states fs
+               JOIN public.floors f ON f.id = fs.floor_id
+               JOIN public.buildings b ON b.id = f.building_id
+               JOIN public.simulation_runs sr ON sr.id = fs.simulation_id
+               WHERE b.synthetic_demo_run_id = $1
+                 AND sr.request_id <> $1
+           )"#,
+    )
+    .bind(run_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if external_simulation_reference {
+        return Err(AppError::Conflict(
+            "synthetic floors are referenced by another simulation; refusing scoped cleanup"
+                .into(),
+        ));
+    }
+
+    let deleted_simulations = sqlx::query(
+        "DELETE FROM public.simulation_runs WHERE request_id = $1 AND simulation_mode = 'floor'",
+    )
+    .bind(run_id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+
+    let deleted_snapshots = sqlx::query(
+        r#"DELETE FROM public.floor_population_snapshots
+           WHERE floor_id IN (
+               SELECT f.id
+               FROM public.floors f
+               JOIN public.buildings b ON b.id = f.building_id
+               WHERE b.synthetic_demo_run_id = $1
+           )"#,
+    )
+    .bind(run_id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+
+    let deleted_floors = sqlx::query(
+        r#"DELETE FROM public.floors f
+           USING public.buildings b
+           WHERE f.building_id = b.id
+             AND b.synthetic_demo_run_id = $1"#,
+    )
+    .bind(run_id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+
+    let deleted_buildings = sqlx::query(
+        "DELETE FROM public.buildings WHERE synthetic_demo_run_id = $1",
+    )
+    .bind(run_id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+
+    sqlx::query("DELETE FROM public.p3_02g_demo_runs WHERE run_id = $1")
+        .bind(run_id)
+        .execute(&mut *tx)
+        .await?;
+
+    let deleted_regions = sqlx::query("DELETE FROM public.regions WHERE id = $1")
+        .bind(region_id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+
+    tx.commit().await?;
+    Ok(Json(CleanupSyntheticDemoResponse {
+        run_id,
+        deleted_simulations,
+        deleted_snapshots,
+        deleted_floors,
+        deleted_buildings,
+        deleted_regions,
+    }))
 }
 
 #[cfg(test)]
