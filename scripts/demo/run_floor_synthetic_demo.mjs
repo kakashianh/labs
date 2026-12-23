@@ -8,7 +8,6 @@
  */
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { randomUUID } from 'node:crypto'
 
 const apiValue = process.env.API_BASE_URL
 if (!apiValue) throw new Error('Set API_BASE_URL to the deployed HTTPS API URL.')
@@ -123,15 +122,18 @@ for (let index = 0; index < fixture.buildings.length; index += 1) {
 
 const initialized = await api('/api/v1/simulations/initialize-floor', {
   method: 'POST',
-  body: { request_id: randomUUID(), buildings: initializedBuildings },
+  body: { request_id: runId, buildings: initializedBuildings },
 })
 const simulationId = initialized?.simulation_id
 if (!simulationId) throw new Error('initialize-floor did not return simulation_id.')
 
-const run = await api(`/api/v1/simulations/${simulationId}/run`, {
-  method: 'POST',
-  body: { radius_m: 100, beta: 0.25, gamma: 0.08, dt: 0.1, steps: 30 },
-})
+const beforeRun = await api(`/api/v1/simulations/${simulationId}`)
+const run = beforeRun.status === 'completed'
+  ? { status: 'already_completed; skipped duplicate run' }
+  : await api(`/api/v1/simulations/${simulationId}/run`, {
+      method: 'POST',
+      body: { radius_m: 100, beta: 0.25, gamma: 0.08, dt: 0.1, steps: 30 },
+    })
 const summary = await api(`/api/v1/simulations/${simulationId}`)
 console.log(JSON.stringify({
   run_id: runId,
