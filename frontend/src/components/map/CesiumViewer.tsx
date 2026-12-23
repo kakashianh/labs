@@ -11,6 +11,7 @@ import SpatialSimulationControls, { type SpatialColorMetric } from '../simulatio
 import FloorExplorerPanel from '../simulation/FloorExplorerPanel'
 import { getBuildingDisplayRisk, type SpatialSimulationFrame } from '../../services/spatial-simulation.ts'
 import {
+  getFloorDemoColor,
   resolveFloorPick,
   type BuildingFloorStates,
 } from '../../services/floor-results.ts'
@@ -87,6 +88,7 @@ export default function CesiumViewer() {
   const hotspotLoadVersionRef = useRef(0)
   // P3-02E: overlay nhãn tầng đang chọn, gắn tại centroid footprint của building.
   const floorOverlayEntityRef = useRef<Cesium.Entity | null>(null)
+  const floorStackEntitiesRef = useRef<Cesium.Entity[]>([])
   const clearSelectionRef = useRef<(() => void) | null>(null)
   const selectedBuildingIdRef = useRef<string | null>(null)
   const selectionModeRef = useRef(false)
@@ -693,6 +695,79 @@ export default function CesiumViewer() {
     floorOverlayEntityRef.current = overlay
     viewer.scene.requestRender()
   }, [floorStates, selectedFloorId, loadState])
+
+  // P3-02G: schematic 3D floor stack. Each band is a Cesium polygon extrusion
+  // over the selected building footprint; 3 m is a display-only estimate.
+  // The fill is recomputed from I_f/N_f whenever the selected time step changes.
+  useEffect(() => {
+    const viewer = viewerRef.current
+    if (!viewer || viewer.isDestroyed()) return
+
+    for (const entity of floorStackEntitiesRef.current) viewer.entities.remove(entity)
+    floorStackEntitiesRef.current = []
+
+    if (!floorStates || !selectedBuildingId) return
+    const dataSource = buildingDataSourceRef.current
+    const buildingEntity = dataSource?.entities.values.find(
+      (entity) =>
+        entity.properties?.buildingId?.getValue(Cesium.JulianDate.now()) === selectedBuildingId,
+    )
+    const hierarchy = buildingEntity?.polygon?.hierarchy?.getValue(Cesium.JulianDate.now())
+    const positions = hierarchy?.positions
+    if (!positions || positions.length < 3) return
+
+    const colorForFloor = (floor: BuildingFloorStates['data'][number]): Cesium.Color => {
+      switch (getFloorDemoColor(floor)) {
+        case 'green': return Cesium.Color.fromCssColorString('#22c55e').withAlpha(0.78)
+        case 'yellow': return Cesium.Color.fromCssColorString('#fde68a').withAlpha(0.82)
+        case 'orange': return Cesium.Color.fromCssColorString('#f97316').withAlpha(0.84)
+        case 'red': return Cesium.Color.fromCssColorString('#ef4444').withAlpha(0.86)
+        default: return Cesium.Color.fromCssColorString('#94a3b8').withAlpha(0.72)
+      }
+    }
+
+    const floorHeightMeters = 3
+    const ordered = [...floorStates.data].sort(
+      (left, right) => left.floor_number - right.floor_number || left.floor_id.localeCompare(right.floor_id),
+    )
+    for (const [stackIndex, floor] of ordered.entries()) {
+      // Use ordinal stack positions rather than floor_number * 3 so mezzanine
+      // levels (for example 0.5) never overlap adjacent schematic bands.
+      const baseHeight = stackIndex * floorHeightMeters
+      const topHeight = (stackIndex + 1) * floorHeightMeters
+      const selected = floor.floor_id === selectedFloorId
+      const entity = viewer.entities.add({
+        id: `floor-stack:${floor.floor_id}`,
+        name: `Schematic floor ${floor.label}`,
+        properties: new Cesium.PropertyBag({
+          buildingId: floor.building_id,
+          floorId: floor.floor_id,
+          simulationId: floorStates.simulation_id,
+          timeStep: floorStates.time_step,
+          visualEstimate: true,
+        }),
+        polygon: {
+          hierarchy: new Cesium.PolygonHierarchy(positions),
+          height: baseHeight,
+          extrudedHeight: topHeight,
+          material: colorForFloor(floor),
+          outline: true,
+          outlineColor: selected ? Cesium.Color.WHITE : Cesium.Color.fromCssColorString('#0f172a'),
+          outlineWidth: selected ? 3 : 1,
+          closeTop: true,
+          closeBottom: true,
+        },
+      })
+      floorStackEntitiesRef.current.push(entity)
+    }
+    viewer.scene.requestRender()
+
+    return () => {
+      if (viewer.isDestroyed()) return
+      for (const entity of floorStackEntitiesRef.current) viewer.entities.remove(entity)
+      floorStackEntitiesRef.current = []
+    }
+  }, [floorStates, selectedBuildingId, selectedFloorId, loadState])
 
   useEffect(() => {
     selectionModeRef.current = simulationSelectionMode

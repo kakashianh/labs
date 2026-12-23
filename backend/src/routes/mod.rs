@@ -15,3 +15,5 @@ pub mod spatial_risk;
 pub mod spatial_simulation_init;
 pub mod spatial_simulation_results;
 pub mod spatial_simulation_run;
+
+pub mod synthetic_demo;

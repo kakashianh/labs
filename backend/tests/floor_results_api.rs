@@ -246,22 +246,26 @@ async fn floor_results_and_building_floor_states_read_real_floor_run() {
     let data = body["data"].as_array().unwrap();
     assert_eq!(data.len(), 4);
 
-    let mut expected_order = [building_a, building_b];
-    expected_order.sort();
-    let first_building = expected_order[0];
-    assert_eq!(data[0]["building_id"], json!(first_building));
-    assert_eq!(data[0]["floor_number"], 0.0);
-    assert_eq!(data[0]["label"], "Ground");
-    assert_eq!(data[0]["kind"], "ground");
-    assert_eq!(data[0]["population"], 12.0);
-    assert_eq!(data[0]["susceptible"], 11.0);
-    assert_eq!(data[0]["infected"], 1.0);
-    assert_eq!(data[0]["recovered"], 0.0);
-    assert_eq!(data[0]["risk_level"], "medium");
-    assert!((data[0]["infection_ratio"].as_f64().unwrap() - (1.0 / 12.0)).abs() < 1e-12);
-    assert!(data[0]["population_snapshot_id"].is_string());
-    assert_eq!(data[0]["population_version"], 1);
-    assert_eq!(data[0]["verification_status"], "verified");
+    // UUIDs are generated randomly, so the globally first building is not
+    // guaranteed to be building_a. Assert the intended floor by identity
+    // rather than coupling the fixture to UUID sort order.
+    let first_a_item = data
+        .iter()
+        .find(|item| item["building_id"] == json!(building_a))
+        .expect("building_a floor result");
+    assert_eq!(first_a_item["floor_id"], json!(ground_a));
+    assert_eq!(first_a_item["floor_number"], 0.0);
+    assert_eq!(first_a_item["label"], "Ground");
+    assert_eq!(first_a_item["kind"], "ground");
+    assert_eq!(first_a_item["population"], 12.0);
+    assert_eq!(first_a_item["susceptible"], 11.0);
+    assert_eq!(first_a_item["infected"], 1.0);
+    assert_eq!(first_a_item["recovered"], 0.0);
+    assert_eq!(first_a_item["risk_level"], "medium");
+    assert!((first_a_item["infection_ratio"].as_f64().unwrap() - (1.0 / 12.0)).abs() < 1e-12);
+    assert!(first_a_item["population_snapshot_id"].is_string());
+    assert_eq!(first_a_item["population_version"], 1);
+    assert_eq!(first_a_item["verification_status"], "verified");
 
     let a_items: Vec<&Value> = data
         .iter()

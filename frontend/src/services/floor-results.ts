@@ -235,6 +235,18 @@ export function formatFloorLabel(floor: FloorResultItem): string {
   return label.length > 0 ? label : `Tầng ${floor.floor_number}`
 }
 
+/** Demo-only visual palette; these are not epidemiological or clinical thresholds. */
+export type FloorDemoColor = 'unclassified' | 'green' | 'yellow' | 'orange' | 'red'
+
+export function getFloorDemoColor(floor: Pick<FloorResultItem, 'population' | 'infection_ratio'>): FloorDemoColor {
+  const ratio = floor.infection_ratio
+  if (floor.population <= 0 || ratio === null || !Number.isFinite(ratio)) return 'unclassified'
+  if (ratio <= 0) return 'green'
+  if (ratio < 0.05) return 'yellow'
+  if (ratio < 0.15) return 'orange'
+  return 'red'
+}
+
 export function getFloorDisplayRisk(floor: FloorResultItem): SpatialRiskLevel {
   if (floor.population <= 0 || floor.risk_level === 'unclassified') return 'unclassified'
   return floor.risk_level

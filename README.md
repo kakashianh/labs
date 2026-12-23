@@ -220,6 +220,48 @@ Important modeling assumptions:
 
 These assumptions should be considered when interpreting any map, chart, or aggregate result.
 
+## P3-02G — synthetic floor-level demo
+
+P3-02G includes a **local-only** reproducible floor-mode SIR scenario. It uses
+fictional population values for two AOI buildings (three floors each; total
+population 70). The fixture is marked `SYNTHETIC:`; it is not measured,
+inferred from geometry, or suitable for research/public-health conclusions.
+
+Start the backend against a disposable local/dev PostGIS database and start the
+frontend as described above. Do not point this workflow at Neon, production, or
+a database containing real floor records. Then run from the repository root:
+
+```bash
+node scripts/demo/run_floor_synthetic_demo.mjs
+```
+
+The runner refuses non-loopback API hosts and also checks `DATABASE_URL` from the process environment or root `.env`; the database host must be loopback too. This prevents accidentally writing the fixture to the project's usual remote Neon database. It imports the fixture, verifies the
+new snapshots as a **demo-fixture review only**, validates exact building/floor
+population totals, initializes floor mode with an explicit deterministic seed
+(two initially infected persons on the first floor; zero on the other floors),
+and runs 30 time steps. Import is intentionally not destructive or idempotent:
+run it against a clean local/dev database; a second import into the same
+database will be rejected by the existing floor uniqueness constraints.
+
+The runner prints the `simulation_id`. Open the frontend, load that completed
+simulation in the spatial simulation controls, and move the time-step control.
+In floor mode, selecting a building displays its floor states. Cesium renders a
+schematic stack of floor bands over the selected footprint; each band is colored
+from that floor's `I_f/N_f` at the selected time step:
+
+- green: 0%;
+- pale yellow: greater than 0% and less than 5%;
+- orange: 5% to less than 15%;
+- red: 15% or more;
+- grey: zero population or unclassified.
+
+These are **demo visualization thresholds only**, not epidemiological or
+clinical categories. The 3 m per-floor extrusion is a visual estimate only;
+it is not stored as floor elevation, does not represent surveyed architecture,
+and is not used by the SIR engine. Clicking a band selects its floor in the
+Floor Explorer. Building-level SIR remains unchanged and floor-mode
+transmission remains local to each floor (no inter-floor coupling).
+
 ## Repository structure
 
 ```text
