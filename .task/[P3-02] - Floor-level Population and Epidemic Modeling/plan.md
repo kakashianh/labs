@@ -270,3 +270,29 @@ Không tạo endpoint cho đến khi API patterns và authorization hiện tại
 - CI run `51288712850` showed the frontend job and Rust unit/Clippy/build job passing, but the Axum integration job failed in `floor_results_api`: the test generated random UUIDs for two buildings, then assumed the lexicographically first UUID belonged to the building with population 12. The failure observed population 10 vs expected 12. This is a nondeterministic test-fixture ordering bug, not evidence of a production simulation regression.
 - PR #91 now includes a test correction that selects the expected floor result by `building_a` identity instead of assuming random UUID sort order (commit `cffb1d98f0021fea9353bb18c4a8f70a9678a9ec`). Re-run CI and verify this job before proceeding.
 - No Neon writes were performed. The current public API has no dedicated synthetic-region/building provisioning operation; do not attempt to repurpose the floor-import endpoint because it requires pre-existing building IDs.
+
+
+### P3-02G implementation update — Neon-only provisioning (23/12/2026)
+
+**Implemented in PR #91 (code changes only; no Neon writes):**
+- Added migration `20261223000002_p3_02g_synthetic_demo_identity.sql`: supports `osm_type='synthetic'` with NULL OSM IDs, requires a dedicated `synthetic_demo_run_id`, and stores each run's exact request payload in `p3_02g_demo_runs`. Existing `way`/`relation` records are not rewritten.
+- Added protected internal API routes:
+  - `POST /api/v1/internal/p3-02g/synthetic-demo/provision`
+  - `DELETE /api/v1/internal/p3-02g/synthetic-demo/runs/:run_id`
+- Both routes are disabled unless the API deployment has `P3_02G_PROVISIONING_TOKEN` configured (minimum 32 characters); they do not rely on the placeholder `AuthUser` extractor. Token is compared without early-exit byte comparison.
+- Provisioning is one transaction: one schematic synthetic region, two synthetic buildings with collision-proof run-scoped external IDs, three floors per building, and explicitly `SYNTHETIC:P3-02G:<run-id>` population snapshots. The fixture snapshots are marked verified only as a demo-fixture review, with notes stating they are fictional and not measured.
+- Provisioning is idempotent for the same run ID and exact request payload. Reusing a run ID with a different payload returns conflict. Partial/inconsistent existing runs are rejected rather than silently repaired.
+- Cleanup requires the same secret and exact run ID. It deletes only the run's floor simulation and owned snapshots/floors/buildings/region; it refuses cleanup if another simulation references those synthetic floors.
+- Reworked `scripts/demo/run_floor_synthetic_demo.mjs`: it requires a deployed HTTPS API, stable `P3_02G_RUN_ID`, center coordinates, and the provisioning secret; it has no `DATABASE_URL` or direct database connection. The floor-mode initialization request reuses the run ID for idempotent replay and skips a simulation already completed.
+- Removed the two real Neon building UUIDs from `data/floors/floor-synthetic-demo.json`; it now carries only synthetic floor/population template values.
+- Updated the floor README and DB README with the synthetic namespace, security requirements, deployment prerequisites, and run-scoped cleanup.
+
+**Still pending before any production write/demo:**
+1. Review the migration and Rust route implementation; run the backend tests when requested (CI/CD checks are intentionally deferred per user instruction).
+2. Deploy the migration to the existing Neon `production` branch and deploy the API with the provisioning secret configured only in the server environment. Do not create a new Neon branch/database.
+3. Confirm the deployed API version and token configuration without exposing the secret; only then run the trusted one-off runner with an operator-selected schematic center and stable run ID.
+4. Verify counts and invariants before/after: existing 387 OSM buildings and the completed building-level simulation remain unchanged; new data must be exactly 1 synthetic region, 2 synthetic buildings, 6 floors, and 6 snapshots for the run.
+5. Browser acceptance: load the returned simulation ID, verify floor selection and time-step color changes in Cesium.
+6. Cleanup is available but opt-in; retain demo data unless the exact run ID is explicitly selected for cleanup.
+
+**Current safety state:** no migration has been applied to Neon, no synthetic rows have been written, no cleanup has been executed, and PR #91 remains unmerged. CI/CD is not a current acceptance gate; backend test and runtime evidence remain separate pending work.
