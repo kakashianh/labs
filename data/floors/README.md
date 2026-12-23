@@ -114,7 +114,7 @@ node scripts/demo/run_floor_synthetic_demo.mjs
 
 The script imports this fixture, verifies each version-1 snapshot as a
 demo-fixture review, validates the exact building population totals, initializes
-floor mode, and runs 30 steps. It refuses a non-loopback API host. Use a clean
+floor mode, and runs 30 steps. It refuses a non-loopback API host and requires `DATABASE_URL` (process environment or root `.env`) to point to a loopback PostgreSQL/PostGIS host. This prevents accidentally importing synthetic values into Neon or another remote database. Use a clean
 local/dev database: the script does not delete existing data, and re-importing
 the same fixture into the same database is rejected by floor uniqueness rules.
 Never run it against Neon/production.
