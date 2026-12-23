@@ -86,39 +86,34 @@ curl -sS -X POST "$API/api/v1/buildings/5e372bf2-7abd-4ecc-b830-e64101a69f3f/flo
 
 ## P3-02G synthetic floor demo fixture
 
-`floor-synthetic-demo.json` is a separate, opt-in local/demo fixture:
+`floor-synthetic-demo.json` contains only the fictional floor/population template. It deliberately contains **no building IDs**. Never attach its data to an existing OSM building.
 
-- 2 AOI building footprints, 3 floors each; synthetic building totals are 40 and 30 (floor totals match exactly).
-- The values were generated from scratch with seed `20261223`; `source_type` is `other` and the provenance begins with `SYNTHETIC:`.
-- These are fictional teaching/demo values, not measured occupancy, census data, or epidemiological observations. They are not inferred from footprints, height, floor area, or LOD3.
-- Do not import this fixture into production/Neon or use it for research claims. Use a local/dev database only and review the API's snapshot verification workflow as a demo-fixture review, not real-world validation.
-- Initial infected/recovered seeds are intentionally supplied at simulation initialization, not represented as observed case data in this import fixture.
+### Neon-only demo flow
 
-Import only after confirming the API points to a local/dev database:
+The protected backend route creates, in one database transaction:
 
-```bash
-curl -sS -X POST "$API/api/v1/floors/import" \
-  -H 'content-type: application/json' \
-  --data @data/floors/floor-synthetic-demo.json
-```
+- One synthetic region with a schematic PostGIS boundary.
+- Two synthetic buildings with `osm_type = 'synthetic'`, NULL OSM IDs, and external IDs scoped to `synthetic:p3-02g:<run-id>:`.
+- Three floors and version-1 population snapshots per building.
+- Explicit `SYNTHETIC:P3-02G:<run-id>` provenance. Snapshots are marked `verified` only to satisfy the demo execution gate; notes explicitly say this is a fixture review, not real-world population verification.
 
+The migration adds a separate synthetic identity type and a run registry. Existing `way`/`relation` rows remain valid and are not rewritten. Provisioning is disabled unless the deployed API has a `P3_02G_PROVISIONING_TOKEN` secret of at least 32 characters. The token must be supplied only to a trusted one-off runner and must never be put in frontend code, browser storage, or a public environment variable.
 
-### Run the full local demo
+The runner has no database connection and requires only a deployed HTTPS API URL, a stable run UUID, the synthetic center coordinates, and the provisioning token. Reuse the same run UUID to retry provisioning; reusing it with a different provisioning payload returns HTTP 409. Floor provisioning and building creation commit atomically. The simulation initialization request uses the same run UUID as its idempotency key and skips a simulation run that is already completed.
 
-From the repository root, with the backend connected to a **disposable local/dev
-PostGIS database**:
+Example environment for a trusted runner process (do not commit these values):
 
 ```bash
+API_BASE_URL=https://<deployed-api-host>
+P3_02G_PROVISIONING_TOKEN=<deployment-secret>
+P3_02G_RUN_ID=<stable-uuid-for-this-demo>
+P3_02G_CENTER_LONGITUDE=<schematic-longitude>
+P3_02G_CENTER_LATITUDE=<schematic-latitude>
 node scripts/demo/run_floor_synthetic_demo.mjs
 ```
 
-The script imports this fixture, verifies each version-1 snapshot as a
-demo-fixture review, validates the exact building population totals, initializes
-floor mode, and runs 30 steps. It refuses a non-loopback API host and requires `DATABASE_URL` (process environment or root `.env`) to point to a loopback PostgreSQL/PostGIS host. This prevents accidentally importing synthetic values into Neon or another remote database. Use a clean
-local/dev database: the script does not delete existing data, and re-importing
-the same fixture into the same database is rejected by floor uniqueness rules.
-Never run it against Neon/production.
+The center coordinates only place schematic demo geometry; they are not copied from or linked to real building records. The runner refuses localhost and non-HTTPS endpoints and does not read `DATABASE_URL`.
 
-The deterministic seed is two initially infected persons on the first floor of
-the first building; every other floor starts with zero infected and recovered.
-The script prints the resulting `simulation_id` for loading in the frontend.
+**Safety:** do not execute the runner until the migration has been deployed to the existing Neon `production` branch and the API deployment has the secret configured. No new Neon branch/database is required. There is no automatic cleanup endpoint yet; do not delete data manually. Each demo run is separately namespaced and must be retained until a separately reviewed, run-scoped cleanup operation is implemented.
+
+The deterministic initial infection seed is two persons on the first floor of the first building; all other floors start with zero infected and recovered. The script prints the resulting `simulation_id` for loading in the frontend. These values are fictional teaching data, not measured occupancy, census data, or epidemiological observations.
