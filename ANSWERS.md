@@ -649,3 +649,249 @@ Model báo `ready = true` trong mọi lần đo; không có lỗi tải asset tr
 - Các ô P3-01E còn lại (asset thiếu/hỏng/URI lỗi/CRS, nhiều model + đổi khu vực, overlay SIR/risk/hotspot, tài liệu pipeline/rollback, CI) vẫn để trống.
 
 **Chưa commit.**
+
+---
+
+# Commit, push và đọc task tiếp theo (23/12/2026)
+
+## 1. Commit và push
+
+- Commit `6f330eb` — `feat(frontend): P3-01D/E LOD3 Cesium rendering, transform tests and benchmark` trên nhánh `project/3D-map-medical`, đã push lên `origin` (`https://github.com/kakashianh/labs.git`, `76b62a2..6f330eb`).
+- File trong commit (9 file):
+  - `frontend/src/components/map/CesiumViewer.tsx`
+  - `frontend/src/services/building-models.ts`
+  - `frontend/src/services/lod3-transform.ts`
+  - `frontend/src/services/lod3-transform.test.ts`
+  - `frontend/vite.config.ts` (proxy `/assets`)
+  - `backend/src/routes/building_models.rs` (`GET /api/v1/models`, trả thêm `building_id`)
+  - `.task/[P3-01] - Triển khai mô hình kiến trúc đô thị LOD 3/plan.md`
+  - `ANSWERS.md`, `AGENTS.md`
+- Không commit (không cần thiết / file tạm): `.freepi/` (ảnh chụp và GLB tạm), `PROMT.md` (ghi chú câu hỏi tạm thời, để lại working tree), `package-lock.json` ở thư mục gốc (không dùng, lockfile thật nằm ở `frontend/`).
+- Kiểm tra trước commit: `cd frontend && npm test` → 38/38 pass, exit 0.
+
+## 2. Task tiếp theo đã đọc
+
+- Thư mục: `.task/[P3-02] - Floor-level Population and Epidemic Modeling/plan.md` — **Floor-level Population and Epidemic Modeling**.
+- Mục tiêu: mở rộng dân số và dịch tễ từ cấp building xuống cấp floor (nhập dân số theo tầng, trạng thái SIR theo tầng, rủi ro theo tầng, chọn tầng trên Cesium). P3-02 độc lập với LOD3: building không có LOD3 vẫn chạy được; có LOD3 không có nghĩa là có dữ liệu dân số theo tầng.
+- Nguyên tắc chính:
+  - Dân số tầng phải là dữ liệu nhập có provenance; không suy từ diện tích sàn, số tầng, footprint, OSM, CityGML/LOD3 hay hình học 3D.
+  - Floor gắn với `buildings.id` (không phải mesh trong asset LOD3).
+  - Không thay đổi luồng SIR building-level hiện tại; baseline đó vẫn là fallback.
+  - Tổng dân số các tầng phải khớp dân số building trước khi bật floor mode; không tự phân bổ chênh lệch.
+  - Building state từ floor mode là tổng các tầng: S_b = Σ S_f, I_b = Σ I_f, R_b = Σ R_f; risk building = I_b/N_b (không lấy trung bình không trọng số).
+  - Không mặc định lây giữa các tầng; inter-floor coupling cần assumption, tham số và approval riêng.
+- Các phase: P3-02A (domain & data inventory), P3-02B (floor data + population ingestion), P3-02C (floor-level SIR engine), P3-02D (inter-floor/inter-building transmission), P3-02E (API + Cesium floor visualization), P3-02F (validation & acceptance). Toàn bộ checklist còn trống.
+- Việc đầu tiên cần làm (P3-02A): inventory schema hiện tại của buildings, population, simulations, time steps, SIR state; xác định population building đang lưu ở đâu, đơn vị, validation, lifecycle; chốt quy ước đánh số tầng (basement, ground, mezzanine, tầng trên); chốt identity và quan hệ floor-building; chọn cách lưu snapshot population + provenance; đề xuất migration/API compatibility (chưa sửa schema trước khi review).
+
+**Chưa làm gì cho P3-02** — mới đọc plan. `ANSWERS.md` sau khi append đang ở trạng thái chưa commit.
+
+---
+
+# P3-02A — Domain and data inventory + proposal floor (23/12/2026)
+
+Tài liệu đầy đủ: `.task/[P3-02] - Floor-level Population and Epidemic Modeling/P3-02A-domain-and-data-inventory.md` (data dictionary, DDL sketch, convention, API compatibility, điểm cần review). **Chưa tạo migration, chưa sửa schema/code/API.**
+
+## 1. Inventory schema hiện tại
+
+Nguồn: 6 migration trong `backend/src/db/migrations/` (sqlx chạy tự động), code `backend/src/routes/*.rs`, `backend/src/simulation/*.rs`, `frontend/src/services/spatial-simulation*.ts`, `SpatialSimulationLaunch.tsx`, `BuildingInfoPanel.tsx`; live GET API `127.0.0.1:8000`. Không truy vấn trực tiếp PostgreSQL được (máy không có psql/driver) — schema từ migration + câu SQL trong code, trạng thái runtime từ API.
+
+| Bảng | Cột/ràng buộc chính | Dữ liệu floor? |
+| --- | --- | --- |
+| `app_meta` | key/value, schema_version=1 | Không |
+| `regions` | id, code unique, boundary EPSG:4326, timestamps | Không |
+| `buildings` | id, external_id unique, osm ids, region_id FK, name, building_type, footprint EPSG:4326, timestamps. **Không có population/height/levels/floors** | Không |
+| `simulation_runs` | id, request_id unique, request_payload JSONB, population_source (`manual` CHECK cứng), status (`initialized`/`completed`), simulation_config JSONB, created_at, completed_at. Không có mode | Không |
+| `simulation_building_states` | (simulation_id, building_id) PK; population f64 >0; initial_s/i/r f64 >=0; conservation CHECK `abs(S+I+R−N) <= 1e-9+1e-9·N` | Không |
+| `simulation_building_exclusions` | (simulation_id, building_id), reason_code CHECK chỉ `missing_population` | Không |
+| `simulation_building_results` | (simulation_id, building_id, time_step) PK; time, S/I/R f64 >=0 hữu hạn; 2 index; không CHECK conservation ở DB | Không |
+| `building_model_assets` | metadata LOD3 P3-01C, không chứa dân số | Không |
+
+Live: 1 region `ing-aoi-demo-01` (`37c88f26-…`), **387 buildings**; run `5a637a2b-4b46-4624-812c-5b761e9eb512` completed, population_source `manual`, 30 eligible, 0 excluded, 41 time steps, 1 230 điểm. Run cũ `92735171-…` trong rollback doc trả 404 (không còn trong DB).
+
+### Population building
+- **Chỉ lưu trong `simulation_building_states` theo run** + giá trị gốc trong `simulation_runs.request_payload`. Không có bảng dân số toàn cục cho building, không có API sửa population sau initialize.
+- Nhập qua `POST /api/v1/simulations/initialize`: `{request_id, buildings:[{building_id, population, initial_infected, initial_recovered?}]}`; `initial_s = N − I − R`; `initial_recovered` mặc định 0.
+- Đơn vị: f64 đếm tổng hợp, **cho phép số lẻ** (theo `sir-model.md`). Validation: finite, `population > 0`, `initial_i` bắt buộc khi có population, `initial_i/r >= 0`, `I+R <= N`, building tồn tại, không trùng ID; thiếu population → exclusion `missing_population`; tất cả bị loại → 400.
+- Run-level `population_source = 'manual'` (CHECK cứng). Không có provenance theo từng giá trị (source/reference/người nhập/thời điểm).
+- Frontend chỉ có form nhập tay khi tạo run; `BuildingInfoPanel` chỉ hiển thị Population (N) từ kết quả simulation.
+- **Phát hiện lệch tài liệu:** README nói population demo có provenance trong `data/ingolstadt/processed/manifest.json` nhưng manifest không có trường population; P3-00F checkbox "Nhập population thủ công…" vẫn chưa tick. Thực tế chỉ có trong run `5a637a2b-…`. Không tự bịa dữ liệu bù.
+
+### Time steps & SIR state
+- Không có bảng `time_steps`; `time_step INTEGER` nằm trong `simulation_building_results`, `time = time_step × dt`; lưu đủ `0..steps` (step 0 là initial); `time_step_count = steps + 1`.
+- Giới hạn: steps 1..100 000; dt > 0; dt×steps ≤ 10 000; ≤ 500 building/run; ≤ 250 000 dòng kết quả/run; radius ≤ 5 000 m. API đọc kết quả bắt buộc `time_step`; step không có → 404. Ghi batch 500 dòng + status completed trong 1 transaction; replay cùng config 200, khác config 409.
+- SIR state: initial ở `simulation_building_states`, theo bước ở `simulation_building_results` (đều building-level). Engine Euler đồng bộ, snapshot đầu bước, infection pressure = beta×(I/N + neighbor prevalence), clamp flow, tolerance conservation `1e-9+1e-9·N`.
+- Risk `risk-v1`: I/N, low ≤ 0.05, medium ≤ 0.15, high còn lại; override thresholds lưu trong `simulation_config.risk_classification`; thiếu/0 population → unclassified. Hotspot `hotspot-v1`: connected components building đủ ngưỡng trong radius (mặc định 100 m). Aggregate vùng = tổng infected / tổng population.
+- Lỗi nhỏ ghi nhận khi inventory: `GET /api/v1/simulations/{id}` trả `completed_at` có dấu ngoặc kép thừa (`2026-12-21"T"12:53:55.432863"Z"`) do chuỗi format SQL bị escape dư trong `spatial_simulation_run.rs` — không sửa trong P3-02A.
+
+## 2. Proposal domain floor
+
+- `floors`: `id` UUID PK; `building_id` FK → `buildings.id` ON DELETE RESTRICT; `floor_number NUMERIC(6,1)`; `kind` ∈ `basement/ground/upper/mezzanine`; `label`; `elevation_m` nullable; `floor_area_m2` nullable (>0, không dùng suy population); `source_type/source_reference/captured_at/notes`; timestamps; UNIQUE `(building_id, floor_number)`, `(building_id, label)`, `(id, building_id)`; CHECK `kind` ↔ `floor_number`.
+- **Convention đánh số:** 0 = Ground; +1, +2 = tầng trên trệt; −1 = B1, −2 = B2; mezzanine = `.5` (0.5 giữa trệt và tầng 1, 1.5 giữa tầng 1 và 2), chỉ `.5` được phép cho mezzanine. Sort theo `floor_number` tăng dần. Không tự tạo tầng từ OSM/height/levels/LOD3.
+- `floor_population_snapshots` (append-only): `id`, `floor_id`, `version`, `population INTEGER >= 0`, `verification_status` (`unverified/verified/rejected`, default unverified), `source_type`, `source_reference`, `captured_at`, `notes`, `created_at`; UNIQUE `(floor_id, version)`. Sửa = thêm version mới; không tự sinh snapshot cho floor thiếu. Trạng thái building suy ra: missing (không có floor) / partial (thiếu snapshot/tầng) / unverified.
+- `simulation_floor_states`: `(simulation_id, floor_id)` PK, `population_snapshot_id` FK, `population` copy từ snapshot, `initial_s/i/r` f64, conservation CHECK, `created_at`.
+- `simulation_floor_results`: `(simulation_id, floor_id, time_step)` PK, `time`, S/I/R f64; cùng cấu trúc/ngữ nghĩa với building results.
+- `simulation_runs.simulation_mode` (`building` default, `floor`) add-only.
+- **Floor mode:** caller vẫn cung cấp population building; mỗi floor cung cấp `floor_id`, `initial_infected`, `initial_recovered` (mặc định 0); không tự chia S/I/R từ building xuống floor. Điều kiện: mọi floor của building có snapshot `verified`; `SUM(floor population) == building population` chính xác; đủ mọi floor; floor thuộc đúng building; sai → 400/409, không tạo run một phần. Population copy vào states, không đổi trong run.
+- **Baseline transmission:** từng floor chạy SIR intra-floor độc lập (cùng beta/gamma/dt); **không coupling giữa các tầng** (P3-02D mới bàn sau approval).
+- **Aggregate:** S_b=ΣS_f, I_b=ΣI_f, R_b=ΣR_f, N_b=ΣN_f; ghi aggregate vào `simulation_building_results` để API results/aggregate/risk/hotspots hiện tại chạy nguyên không đổi công thức. Floor risk đề xuất I_f/N_f khi N_f>0; N_f=0 → unclassified; building risk vẫn I_b/N_b; ngưỡng `risk-v1` chỉ tái sử dụng nếu reviewer xác nhận.
+
+## 3. Migration / API compatibility (đề xuất, chưa áp dụng)
+
+- Migration đề xuất `20261223000000_create_floor_domain.sql`: tạo 4 bảng mới + `ALTER simulation_runs ADD COLUMN simulation_mode DEFAULT 'building'` + CHECK; có thể nới reason_code exclusions; add-only, không DROP/sửa dữ liệu cũ; run cũ tự là `building`.
+- Giữ nguyên toàn bộ API building-level (`buildings`, `initialize`, `run`, summary, results, aggregate, risk-*, hotspots). `GET /api/v1/simulations/{id}` thêm field `simulation_mode` (additive). `POST /api/v1/simulations/initialize` đề xuất thêm `mode: "floor"` (mặc định building, giữ nguyên payload cũ; hoặc tách `initialize-floor` — chờ review). `run` giữ request/response, rẽ nhánh theo mode.
+- API mới đề xuất: `GET/POST /api/v1/buildings/{building_id}/floors`, `PUT /api/v1/floors/{floor_id}/population`, tuỳ chọn `POST /api/v1/floors/import`, `GET /api/v1/simulations/{simulation_id}/floors?time_step=&building_id=`, `GET /api/v1/simulations/{simulation_id}/buildings/{building_id}/floor-states?time_step=`. HTTP 400/404/409 theo convention hiện tại.
+- DDL sketch đầy đủ trong tài liệu P3-02A mục 3.1 (chưa tạo file migration).
+
+## 4. Cập nhật plan
+
+- `.task/[P3-02] …/plan.md`: tick cả 6 ô P3-02A, mỗi ô ghi ngày + tham chiếu mục tài liệu; ghi rõ các phần domain/convention/migration là **đề xuất chờ review**, chưa sửa schema/code.
+
+## 5. Điểm cần review trước P3-02B
+
+1. `floor_number` NUMERIC(6,1) với `.5` cho mezzanine hay chỉ số nguyên + trường thứ tự phụ.
+2. Floor mode chỉ cho phép khi mọi snapshot `verified` + tổng khớp building population chính xác.
+3. Giữ population building là input theo run (không thêm bảng toàn cục), chỉ floor population có snapshot version.
+4. Ghi aggregate floor → building vào `simulation_building_results` để giữ API cũ.
+5. Mở rộng `initialize` với `mode: floor` hay tách endpoint `initialize-floor`.
+6. Ngưỡng `risk-v1` dùng lại cho floor risk sau xác nhận.
+7. Danh sách reason_code mới cho exclusions floor.
+
+**Chưa commit.**
+
+---
+
+# P3-02A — Đề xuất quyết định cho 7 điểm cần review (23/12/2026)
+
+Đã đọc lại `P3-02A-domain-and-data-inventory.md` (mục 2, 3, 4, 5). Đây là **đề xuất quyết định** để chốt trước P3-02B; chưa sửa schema/code/migration.
+
+## 1. `floor_number`
+**Chốt: dùng `NUMERIC(6,1)`** — 0 = Ground, +1/+2… = tầng trên trệt, −1/−2… = hầm, `.5` chỉ dành cho mezzanine (0.5 giữa trệt và tầng 1; 1.5 giữa tầng 1 và 2). Lý do: một khóa sắp xếp duy nhất (`ORDER BY floor_number`), unique `(building_id, floor_number)` vẫn rõ, không cần thêm cột thứ tự phụ; CHECK `kind ↔ floor_number` chặn giá trị lẻ khác `.5`. Không dùng phương án số nguyên + trường thứ tự phụ (dễ lệch thứ tự, thêm phức tạp). `label` vẫn bắt buộc và độc lập; không suy số tầng từ OSM/height/levels/LOD3. Khi trả JSON, `floor_number` là number (0, 1, 0.5, -1).
+
+## 2. Điều kiện `verified`
+**Chốt: strict.** Floor mode chỉ được tạo khi với từng building được chọn: (a) có đủ toàn bộ floor đã khai báo, (b) mỗi floor có snapshot ở version mới nhất (`max(version)`) với `verification_status = 'verified'` — nếu version mới nhất là `unverified`/`rejected` thì building không hợp lệ kể cả version cũ từng verified, (c) `SUM(snapshot.population) = building.population` chính xác (không tolerance, không tự cân bằng), (d) mọi `floor_id` thuộc đúng building đó, (e) tổng floor population > 0. Vi phạm → **từ chối toàn bộ request floor-mode** (400/409, message nêu rõ building/floor/lý do), **không tạo run một phần, không tự exclude im lặng**. Building-level mode giữ nguyên behavior cũ (thiếu population → exclusion `missing_population`). Tầng có `population = 0` hợp lệ nhưng tổng building phải > 0. Snapshot mới tạo/sửa luôn bắt đầu `unverified` cho tới khi được kiểm duyệt.
+
+## 3. Population building
+**Chốt: giữ population building là input theo run (không thêm bảng population toàn cục cho building trong P3-02B).** Lý do: schema/UI hiện tại đã nhập tay theo run trong `simulation_building_states`; thêm bảng population toàn cục cần lifecycle/provenance/UI riêng, vượt scope P3-02B. Floor mode vẫn nhận `population` building trong request, validate khớp tổng floor, rồi lưu snapshot vào `simulation_building_states` như hiện tại. Chỉ floor population có bảng snapshot version + provenance riêng. Ghi rõ hạn chế: chưa có dataset dân số building tái sử dụng giữa các run; có thể bổ sung sau bằng migration độc lập.
+
+## 4. Aggregate floor → building
+**Chốt: có, ghi aggregate vào `simulation_building_results` khi `simulation_mode = 'floor'`** (và `simulation_building_states` lưu initial aggregate tương ứng). Công thức S_b=ΣS_f, I_b=ΣI_f, R_b=ΣR_f, N_b=ΣN_f; `time_step`/`time` khớp 1-1 với `simulation_floor_results`; kiểm tra conservation cả floor và building trong cùng bước. Lý do: toàn bộ API hiện có (`results`, `aggregate`, `risk-results`, `risk-aggregate`, `hotspots`) và UI/Cesium chạy nguyên không đổi công thức; building risk vẫn là `I_b/N_b`; tránh double-counting vì mỗi bước chỉ tổng hợp một lần trong transaction ghi run. Floor results là chi tiết bổ sung; nếu lỗi ghi → rollback cả run, không để completed thiếu dữ liệu.
+
+## 5. `initialize` hay `initialize-floor`
+**Chốt: tách endpoint mới `POST /api/v1/simulations/initialize-floor`**, không đổi `POST /api/v1/simulations/initialize` hiện tại. Lý do: giữ nguyên 100% contract, validation và idempotent `request_payload` của đường building-level (không có rủi ro thêm key `mode` mặc định làm lệch so sánh payload cũ); DTO floor có cấu trúc riêng, dễ validate và test hồi quy. Dùng chung bảng `simulation_runs` với `simulation_mode = 'floor'`, dùng chung helper tạo run/idempotency, và dùng chung `POST /api/v1/simulations/{id}/run` (handler rẽ nhánh theo `simulation_mode`). Request floor đề xuất: `{request_id, buildings:[{building_id, population, floors:[{floor_id, initial_infected, initial_recovered?}]}]}` — `initial_recovered` mặc định 0, `initial_s` từng floor tự tính; response trả `simulation_id`, `status`, `simulation_mode`, `population_source`, `idempotent_replay`, danh sách building/floor ban đầu. `GET /api/v1/simulations/{id}` thêm field `simulation_mode` (additive). Lý do không chọn mở rộng `initialize`: an toàn hơn cho đường SIR building-level đang chạy.
+
+## 6. Ngưỡng risk cho floor
+**Chốt: tái sử dụng `risk-v1` (low ≤ 0.05, medium ≤ 0.15, high > 0.15) cho risk theo tầng**, ghi rõ đây là ngưỡng phân loại hiển thị của project, không phải ngưỡng y tế. Risk tầng = `I_f / N_f` khi `N_f > 0`; `N_f = 0` → `unclassified` với reason `zero_population`. Risk building trong floor mode vẫn = `I_b / N_b` từ aggregate, KHÔNG lấy trung bình không trọng số của các tầng. Dùng chung `simulation_config.risk_classification` của run (override qua endpoint `risk-classification` hiện tại áp dụng cho cả floor và building); không tạo bộ ngưỡng riêng cho floor trong P3-02C. Nếu sau này cần ngưỡng riêng cho floor, thêm field/threshold version mới sau.
+
+## 7. `reason_code` cho exclusions floor
+**Chốt: chưa thêm reason_code mới trong migration P3-02B.** Vì floor mode từ chối toàn bộ request khi dữ liệu floor thiếu/không nhất quán (mục 2), không tạo `simulation_building_exclusions` cho floor mode; giữ nguyên CHECK `reason_code IN ('missing_population')` và behavior building-level hiện tại. Dự phòng nếu sau này duyệt chính sách exclude từng building trong floor mode: thêm additive vào CHECK các giá trị `incomplete_floor_data`, `unverified_floor_data`, `floor_population_mismatch`, `floor_belongs_to_other_building` (khi đó phải review lại vì có thể che giấu lỗi dữ liệu).
+
+## Tóm tắt và trạng thái
+- 7 quyết định đề xuất: (1) NUMERIC(6,1) + mezzanine `.5`; (2) strict verified + tổng khớp chính xác + reject toàn bộ request nếu sai; (3) population building vẫn input theo run, không thêm bảng toàn cục; (4) aggregate ghi vào `simulation_building_results`; (5) endpoint riêng `initialize-floor`; (6) dùng chung `risk-v1` + `risk_classification` của run; (7) không thêm reason_code floor đợt này.
+- Các quyết định trên là đề xuất chờ user/reviewer xác nhận; **chưa sửa schema, chưa tạo migration, chưa sửa code/API/plan**. Sau khi duyệt mới bắt đầu P3-02B (migration + ingestion API + template/ví dụ dữ liệu nhỏ).
+- **Cập nhật 23/12/2026:** user đã chốt cả 7 quyết định theo đề xuất; xem mục P3-02B bên dưới.
+
+---
+
+# P3-02B — Floor data and population ingestion (23/12/2026)
+
+**Trạng thái:** đã triển khai migration, API nhập floor/population, validate tổng population + provenance, template/ví dụ nhỏ, test và cập nhật plan. **Chưa commit/push** (chờ user yêu cầu).
+
+## 1. 7 quyết định P3-02A đã chốt (theo đề xuất)
+
+1. `floor_number NUMERIC(6,1)`: 0 = ground, số nguyên dương = upper, số nguyên âm = basement, `.5` (không âm) chỉ cho mezzanine; `kind` phải khớp `floor_number`.
+2. Floor mode chỉ hợp lệ khi tất cả floor đã khai báo, snapshot mới nhất của từng floor `verified`, tổng floor population khớp population building **chính xác** và > 0; mọi vi phạm từ chối toàn bộ request floor-mode (không tự loại trừ im lặng).
+3. Population building vẫn là input thủ công theo run; P3-02B không thêm bảng population building toàn cục, chỉ floor population có snapshot version + provenance.
+4. Aggregate floor → building sẽ ghi vào `simulation_building_results` (và aggregate ban đầu vào `simulation_building_states`) khi chạy mode floor (P3-02C), giữ nguyên API/risk/hotspot hiện tại.
+5. Tách endpoint mới `POST /api/v1/simulations/initialize-floor` cho P3-02C; giữ nguyên `initialize` hiện tại; thêm `simulation_mode` (additive) vào response summary.
+6. Tái sử dụng ngưỡng `risk-v1` cho floor risk (P3-02C); floor risk `I_f/N_f`, `N_f=0` → `unclassified` (`zero_population`); building risk `I_b/N_b`.
+7. Không thêm `reason_code` floor mới trong migration P3-02B; giữ CHECK `missing_population`; dự phòng `incomplete_floor_data`, `unverified_floor_data`, `floor_population_mismatch`, `floor_belongs_to_other_building` cho migration additive sau.
+
+Quy tắc bổ sung khi triển khai: snapshot mới luôn bắt đầu `unverified`; verify/reject là endpoint riêng; snapshot mới `unverified`/`rejected` làm mất hiệu lực dù snapshot cũ `verified`.
+
+## 2. Migration `20261223000000_create_floor_domain.sql`
+
+- `public.floors`: `id UUID PK`, `building_id → buildings.id ON DELETE RESTRICT`, `floor_number NUMERIC(6,1)`, `kind` (`basement`/`ground`/`upper`/`mezzanine`), `label`, `elevation_m` (finite nếu có), `floor_area_m2` (> 0, finite), `source_type` (`manual_entry`/`survey`/`bim`/`cad`/`owner_record`/`other`), `source_reference` (không rỗng), `captured_at`, `notes`, timestamps; CHECK convention `floor_number` ↔ `kind`; unique `(building_id, floor_number)`, `(building_id, label)`, `(id, building_id)`; index `building_id`.
+- `public.floor_population_snapshots`: append-only; PK `id`; unique `(floor_id, version)`; `population INTEGER >= 0`; `verification_status` (`unverified`/`verified`/`rejected`, default `unverified`); `source_type` (`manual_entry`/`survey`/`owner_record`/`other`), `source_reference` không rỗng; `captured_at`, `notes`, timestamps; index `(floor_id, version DESC)`. Quy tắc snapshot đã quyết định không đổi trạng thái được ép ở API (409), không dùng trigger.
+- `public.simulation_floor_states`: PK `(simulation_id, floor_id)`, FK `simulation_id → simulation_runs`, `floor_id → floors`, `population_snapshot_id → floor_population_snapshots`; `population INTEGER >= 0`; `initial_s/i/r` finite >= 0; CHECK conservation `abs(S+I+R - population) <= 1e-9 + 1e-9*population`.
+- `public.simulation_floor_results`: PK `(simulation_id, floor_id, time_step)`; FK `simulation_id`, `floor_id`; `time_step >= 0`, `time >= 0`, `susceptible/infected/recovered` finite >= 0; index theo `(simulation_id, time_step, floor_id)` và `(floor_id, simulation_id)`. Conservation theo bước sẽ do engine P3-02C bảo đảm/kiểm thử.
+- `public.simulation_runs`: thêm `simulation_mode VARCHAR(24) NOT NULL DEFAULT 'building'` + CHECK `('building','floor')` (additive, mọi run cũ tự nhận `building`).
+- Đã chạy `db::run_migrations` trên PostGIS 17-3.5 container và **áp dụng trên Neon** lúc 2026-12-23 01:51 UTC khi rebuild/restart backend (`migrations applied successfully`). Không thêm reason_code mới.
+
+## 3. API mới (`backend/src/routes/floors.rs`, OpenAPI cập nhật)
+
+| Endpoint | Chức năng |
+|---|---|
+| `GET /api/v1/buildings/:building_id/floors` | Danh sách floor + snapshot mới nhất + `coverage` (missing/partial/rejected/unverified/complete, tổng population, danh sách floor thiếu/chưa verify/bị reject). Building không tồn tại → 404. |
+| `POST /api/v1/buildings/:building_id/floors` | Tạo floor kèm provenance; validate convention/attributes; sai → 400; trùng số/label → 409; không tạo population ngầm. |
+| `PUT /api/v1/floors/:floor_id/population` | Append snapshot version mới (`max+1`), bắt đầu `unverified`, bắt buộc provenance + integer >= 0; sai → 400; floor không tồn tại → 404. |
+| `POST /api/v1/floors/:floor_id/population/:version/verify` | `verified`/`rejected`; quyết định lặp lại cùng trạng thái idempotent; đổi quyết định → 409; status không hợp lệ → 400; không tìm thấy → 404. |
+| `POST /api/v1/buildings/:building_id/floors/validate-population` | Kiểm tra readiness trước floor mode: trả `coverage_status`, `population_total`, `building_population`, `population_matches`, `floor_mode_eligible`, `reasons` (`missing_floor_data`, `incomplete_floor_data`, `rejected_floor_data`, `unverified_floor_data`, `floor_population_mismatch`). Population <= 0 → 400. |
+| `POST /api/v1/floors/import` | Import hàng loạt all-or-nothing: envelope provenance + từng floor (`population` bắt buộc; `population_source_type` tùy chọn, bắt buộc nếu envelope là `bim`/`cad`); kiểm tra building tồn tại, convention, provenance, exact sum từng building; lỗi → 400/409 và rollback toàn bộ; thành công → 201, snapshot ban đầu `unverified`. |
+
+Thay đổi additive: `GET /api/v1/simulations/{simulation_id}` trả thêm `simulation_mode` (`building` mặc định cho run cũ). Không đổi hành vi API building-level.
+
+Validation thuần: `backend/src/simulation/floor.rs` (`validate_floor_convention`, `validate_floor_attributes`, `validate_floor_provenance`, `validate_snapshot_provenance`, `validate_floor_population`, `parse_verification_decision`, `summarize_floor_coverage`, `evaluate_floor_readiness`) + unit tests.
+
+## 4. Template và ví dụ nhỏ
+
+- `data/floors/floor-import.template.json`: template rỗng cho `POST /api/v1/floors/import`.
+- `data/floors/floor-import.example.json`: 2 building thật trong AOI hiện tại (`5e372bf2-7abd-4ecc-b830-e64101a69f3f` = way/184065664: ground 12 + upper 8 = 20; `00dc8ba2-2348-430a-8236-fece766c857f` = way/188584199: ground 9 + upper 5 = 14). **Đây là số minh họa nhập tay, không đo, không suy từ hình học/diện tích/LOD3**; đã ghi rõ trong file và README. Chưa insert dữ liệu này vào Neon (chỉ import trong test trên PostGIS container).
+- `data/floors/README.md`: field rules, workflow curl (import → GET → verify từng snapshot v1 → validate-population), limitations.
+
+## 5. Kiểm chứng
+
+| Check | Kết quả |
+|---|---|
+| `cargo check --all-targets` (Docker `rust:1.99.1-slim-bookworm`) | Pass (chỉ warning future-incompat của dependency `sqlx-postgres`). |
+| `cargo test --lib` | **91 passed, 0 failed** (gồm unit test mới cho floor + test OpenAPI). |
+| `cargo test --test floor_api` chạy với PostGIS 17-3.5 container qua `FLOOR_TEST_DATABASE_URL` (host không chạy Docker-in-Docker) | **1 passed** — phủ: 404 building/floor lạ; GET rỗng → missing; convention/provenance sai → 400; floor chưa có snapshot → partial; PUT -1/provenance sai/source `bim` → 400; snapshot v1 `unverified`; thiếu snapshot/verify; mismatch 21, 20.5 → `false` + `floor_population_mismatch`; population 0 → 400; verify status sai 400, version lạ 404, verify lại khác status 409; verify đủ → complete + eligible với 20; version 2 tự `unverified` chặn lại; floor trùng → 409; import mismatch building lạ → 400 và rollback (0 row); import hợp lệ → 201 (basement/ground/upper); import trùng → 409; verify import → eligible; run building-level cũ có `simulation_mode = building`. |
+| `cargo fmt --all -- --check` | Pass sau khi format. |
+| `cargo clippy --all-targets --all-features -- -D warnings` | Pass (chỉ note future-incompat của dependency). |
+| Live Neon sau rebuild backend | Migration log `migrations applied successfully`; `GET /api/v1/simulations/5a637a2b-…` trả thêm `simulation_mode: "building"`, các field cũ giữ nguyên; `GET .../buildings/5e372bf2-…/floors` → `data: []`, `coverage.status: missing`; `POST .../validate-population {"population":20}` → `floor_mode_eligible: false`, `reasons: ["missing_floor_data"]`; building lạ → 404. |
+| `ci.yml` | Thêm `--test floor_api` vào job testcontainers. |
+
+Ghi chú sửa nhỏ ngoài phạm vi trực tiếp để check all-targets/clippy pass: `backend/tests/building_models_api.rs` thiếu `async`/`.clone()` (lỗi compile sẵn có) đã sửa; `backend/src/routes/building_models.rs` được `cargo fmt` lại (chỉ format). Testcontainers path của `floor_api` chưa chạy trực tiếp trên host này (Docker-in-Docker), nhưng code dùng đúng pattern các test hiện có và đã chạy cùng test logic với DB ngoài qua biến `FLOOR_TEST_DATABASE_URL`; CI sẽ chạy path testcontainers.
+
+## 6. Giới hạn / việc còn lại
+
+- P3-02B chưa tạo run floor-mode hay SIR floor (P3-02C); `initialize-floor`, aggregate ghi vào bảng building results, floor risk/API đọc state là P3-02C.
+- Dữ liệu example là demo, không phải số liệu thực; chưa có UI nhập floor và chưa có bảng population building toàn cục.
+- Lỗi `completed_at` có dấu ngoặc kép thừa trong summary vẫn tồn tại (không sửa trong P3-02B).
+- File chưa commit: migration mới, `simulation/floor.rs`, `routes/floors.rs`, `tests/floor_api.rs`, `data/floors/`, cập nhật router/mod/openapi/spatial_simulation_run/ci/plan/P3-02A doc/ANSWERS + sửa nhỏ `building_models*`.
+
+---
+
+# P3-02B — Review lại toàn bộ thay đổi (23/12/2026)
+
+Đã đọc lại `routes/floors.rs`, `simulation/floor.rs`, migration, `tests/floor_api.rs`, OpenAPI + test OpenAPI, `data/floors/*`, CI và các file liên quan (`router`, `spatial_simulation_run`, `error.rs`). Các lỗi/thiếu sót tìm thấy và đã sửa:
+
+## 1. Lỗi đã sửa
+
+1. **Không audit được provenance của population snapshot qua API đọc.** `GET /api/v1/buildings/{building_id}/floors` chỉ trả provenance của floor record, không trả source/reference/captured_at của snapshot population mới nhất — sau khi import/append thì mất dấu nguồn dân số. Đã sửa: lateral join lấy thêm `source_type`, `source_reference`, `captured_at` của snapshot mới nhất; `FloorItem` thêm `population_source_type`, `population_source_reference`, `population_captured_at` (nullable); OpenAPI + integration test kiểm tra cả override `survey` và fallback envelope `manual_entry`.
+2. **Migration thiếu ràng buộc sở hữu snapshot cho floor state.** `simulation_floor_states` chỉ có FK đơn tới `floor_population_snapshots(id)`, nên state của floor A có thể trỏ snapshot của floor B hoặc copy sai `population`. Đã thêm migration additive `20261223000001_floor_state_snapshot_integrity.sql`: unique `(floor_id, id, population)` trên snapshots + composite FK `(floor_id, population_snapshot_id, population)` từ states. Integration test xác nhận insert sai floor và sai population đều fail, insert đúng pass. Đã áp dụng trên Neon lúc 02:07 UTC (`migrations applied successfully`).
+3. **README mâu thuẫn mã lỗi trùng dữ liệu import.** README ghi trùng trong request trả 409, thực tế code trả 400 (validate) còn trùng đã lưu mới 409. Đã sửa README; bổ sung rõ building population phải là số nguyên dương, `notes` import lưu cả floor + snapshot, `dataset_reference` chỉ echo trong response (không có cột riêng), và `GET floors` hiển thị provenance snapshot mới nhất.
+4. **OpenAPI thiếu schema lỗi và mô tả provenance.** Các response 400/404/409 của endpoint floor không tham chiếu `ErrorResponse` và thiếu 500. Đã thêm `ErrorResponse` cho toàn bộ response lỗi + 500, thêm mô tả fallback provenance snapshot, `dataset_reference`, `notes`, ý nghĩa các field snapshot nullable trên `FloorItem`; kiểm tra 106 `$ref` đều resolve. Test `routes/openapi.rs` thêm assert field provenance, `simulation_mode` bắt buộc + enum, và `ErrorResponse` của import 400.
+5. **So khớp population building dùng so sánh float trực tiếp.** Đã thêm helper dùng chung `building_population_matches_floor_total(total, building_population)` trong `simulation/floor.rs`: yêu cầu hữu hạn, > 0, là số nguyên (`fract() == 0`), không vượt 2^53, rồi so sánh `i64`; dùng cho cả `evaluate_floor_readiness` và `normalize_import`. Tránh lệch do float và chốt rõ population lẻ (20.5) không bao giờ khớp. Có unit test.
+6. **Dung sai kiểm tra `floor_number` quá rộng (1e-6).** Giá trị như `0.49999999` bị chấp nhận thành mezzanine 0.5 rồi DB làm tròn. Đã siết còn 1e-9 (vẫn chấp nhận `99999.9`), thêm unit test `0.49999999` bị từ chối và `99999.5` hợp lệ.
+7. **`create_floor` ghi rồi đọc lại bằng query thứ hai.** Đã gộp thành một `INSERT ... RETURNING` đầy đủ field floor + các field snapshot `NULL`; bỏ `fetch_floor_row` và bỏ `format!` ghép SQL, dùng hằng `LIST_BUILDING_FLOORS_SQL` trực tiếp. Giảm một round trip và tránh trường hợp insert thành công nhưng lần đọc sau lỗi 500.
+8. **CI bị thừa khoảng trắng sau `run:`** trong dòng testcontainers (vẫn hợp lệ YAML nhưng dễ gây khó đọc); đã sửa về `run: cargo test ... --test floor_api`.
+
+## 2. Kiểm chứng sau review
+
+| Check | Kết quả |
+|---|---|
+| `cargo fmt --all -- --check` | Pass. |
+| `cargo clippy --all-targets --all-features -- -D warnings` | Pass (chỉ note future-incompat của dependency `sqlx-postgres`). |
+| `cargo test --lib` | **92 passed, 0 failed** (thêm 1 unit test; các test convention/population được bổ sung case). |
+| `cargo test --test floor_api` với PostGIS 17-3.5 container (DB mới, chạy cả 2 migration) | **1 passed** — bổ sung: POST building lạ 404; JSON rỗng 400 đúng message; trùng label 409; verify lặp lại idempotent 200; reject v2 → coverage `rejected`, reasons `[rejected_floor_data, floor_population_mismatch]`; envelope `bim` thiếu snapshot source → 400 không ghi row; import override provenance `survey` + fallback envelope; GET floors trả đúng provenance snapshot; constraint state snapshot cùng floor + đúng population hoạt động. |
+| OpenAPI JSON | 106 `$ref` resolve đủ; mọi response lỗi floor có `ErrorResponse`; test OpenAPI trong `--lib` pass. |
+| Live Neon | Backend rebuild/restart lúc 02:07 UTC: `migrations applied successfully`; `GET /api/v1/simulations/5a637a2b-…` vẫn trả `simulation_mode: "building"`; `GET .../floors` building chưa có dữ liệu trả `missing` (không đổi hành vi). Chưa insert dữ liệu demo vào Neon. |
+
+## 3. Ghi chú / giới hạn còn lại
+
+- Snapshot đã `verified`/`rejected` được bảo vệ bởi API (409), không dùng trigger DB; nếu muốn chặn cả ghi trực tiếp SQL thì cần trigger ở migration sau.
+- `dataset_reference` chưa được lưu cột riêng (theo đúng DDL đã duyệt); provenance bền vững nằm ở source_type/source_reference/captured_at của floor và snapshot.
+- `notes` của một floor trong import dùng chung cho cả floor record và snapshot đầu tiên (đã ghi rõ trong README + OpenAPI).
+- Testcontainers path của `floor_api` vẫn chưa chạy trực tiếp trên host (Docker-in-Docker); đã chạy cùng test trên PostGIS container qua `FLOOR_TEST_DATABASE_URL`, CI sẽ chạy path Testcontainers.
+- Lỗi `completed_at` có dấu ngoặc kép thừa trong summary run vẫn chưa sửa (ngoài phạm vi P3-02B).
+- Tất cả thay đổi review này vẫn **chưa commit/push**.

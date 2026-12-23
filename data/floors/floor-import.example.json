@@ -1,0 +1,52 @@
+{
+  "dataset_reference": "p3-02b-demo-floors-2026-12-23",
+  "source_type": "manual_entry",
+  "source_reference": "P3-02B illustrative demo counts (not measured, not derived from geometry or LOD3)",
+  "captured_at": null,
+  "buildings": [
+    {
+      "building_id": "5e372bf2-7abd-4ecc-b830-e64101a69f3f",
+      "population": 20,
+      "floors": [
+        {
+          "floor_number": 0,
+          "kind": "ground",
+          "label": "Ground",
+          "elevation_m": null,
+          "floor_area_m2": null,
+          "population": 12
+        },
+        {
+          "floor_number": 1,
+          "kind": "upper",
+          "label": "1",
+          "elevation_m": null,
+          "floor_area_m2": null,
+          "population": 8
+        }
+      ]
+    },
+    {
+      "building_id": "00dc8ba2-2348-430a-8236-fece766c857f",
+      "population": 14,
+      "floors": [
+        {
+          "floor_number": 0,
+          "kind": "ground",
+          "label": "Ground",
+          "elevation_m": null,
+          "floor_area_m2": null,
+          "population": 9
+        },
+        {
+          "floor_number": 1,
+          "kind": "upper",
+          "label": "1",
+          "elevation_m": null,
+          "floor_area_m2": null,
+          "population": 5
+        }
+      ]
+    }
+  ]
+}

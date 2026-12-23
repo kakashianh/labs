@@ -1239,6 +1239,444 @@
           }
         }
       }
+    },
+    "/api/v1/buildings/{building_id}/floors": {
+      "get": {
+        "tags": [
+          "Floors"
+        ],
+        "summary": "List floors and latest floor population snapshots of a building",
+        "description": "P3-02B: returns floors sorted by floor_number with the latest population snapshot and explicit coverage status (missing/partial/rejected/unverified/complete). No population is inferred.",
+        "parameters": [
+          {
+            "name": "building_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Floor list and coverage summary.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FloorListResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Building not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected database error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Floors"
+        ],
+        "summary": "Create a floor record",
+        "description": "P3-02B: creates a floor with convention validation and provenance. No population snapshot is created here; use PUT /api/v1/floors/{floor_id}/population.",
+        "parameters": [
+          {
+            "name": "building_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFloorRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Floor created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FloorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON body, convention, attributes, or provenance.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Building not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Floor number or label already exists for this building.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected database error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/buildings/{building_id}/floors/validate-population": {
+      "post": {
+        "tags": [
+          "Floors"
+        ],
+        "summary": "Check floor-mode readiness against a building population",
+        "description": "P3-02B: checks that the building has floors, every floor has a verified latest snapshot, and SUM(floor population) equals the supplied building population exactly. This is the validation gate before floor-mode initialization (P3-02C).",
+        "parameters": [
+          {
+            "name": "building_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidateFloorPopulationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Readiness result with reasons.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FloorReadinessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON body or building population.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Building not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected database error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/floors/{floor_id}/population": {
+      "put": {
+        "tags": [
+          "Floors"
+        ],
+        "summary": "Append a floor population snapshot version",
+        "description": "P3-02B: append-only population snapshot. Version = max(version)+1, starts as unverified, and requires provenance.",
+        "parameters": [
+          {
+            "name": "floor_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppendFloorPopulationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Snapshot created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FloorPopulationSnapshotResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON body, population, or provenance.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Floor not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Snapshot version conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected database error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/floors/{floor_id}/population/{version}/verify": {
+      "post": {
+        "tags": [
+          "Floors"
+        ],
+        "summary": "Verify or reject a floor population snapshot",
+        "description": "P3-02B: sets an unverified snapshot to verified or rejected. Repeating the same decision is idempotent; changing a decided snapshot returns 409.",
+        "parameters": [
+          {
+            "name": "floor_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyFloorSnapshotRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Snapshot updated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FloorPopulationSnapshotResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON body or verification_status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Floor or snapshot version not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Snapshot already verified or rejected with a different status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected database error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/floors/import": {
+      "post": {
+        "tags": [
+          "Floors"
+        ],
+        "summary": "Import floors and initial floor populations in one transaction",
+        "description": "P3-02B: bulk import template. Every building must have a supplied population equal to the exact sum of its floor populations; within-request duplicate floor_number/label returns 400 and existing duplicates return 409. All rows (floors + unverified version 1 snapshots) are inserted in one transaction or none are inserted. See data/floors/ for the template and an illustrative example.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FloorImportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Import completed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FloorImportResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON body or validation error; no rows were inserted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A floor number or label already exists; no rows were inserted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected database error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1920,7 +2358,8 @@
           "excluded_building_count",
           "result_point_count",
           "time_step_count",
-          "completed_at"
+          "completed_at",
+          "simulation_mode"
         ],
         "properties": {
           "simulation_id": {
@@ -1960,6 +2399,14 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "simulation_mode": {
+            "type": "string",
+            "enum": [
+              "building",
+              "floor"
+            ],
+            "description": "P3-02B: building-level runs default to building; floor mode is used by floor-level runs (P3-02C)."
           }
         }
       },
@@ -2536,6 +2983,691 @@
             "items": {
               "$ref": "#/components/schemas/Hotspot"
             }
+          }
+        }
+      },
+      "FloorItem": {
+        "type": "object",
+        "required": [
+          "floor_id",
+          "building_id",
+          "floor_number",
+          "kind",
+          "label",
+          "source_type",
+          "source_reference"
+        ],
+        "properties": {
+          "floor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "building_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "floor_number": {
+            "type": "number",
+            "description": "Signed storey number: 0 ground, positive upper, negative basement, .5 mezzanine."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "basement",
+              "ground",
+              "upper",
+              "mezzanine"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "elevation_m": {
+            "type": "number",
+            "nullable": true
+          },
+          "floor_area_m2": {
+            "type": "number",
+            "nullable": true
+          },
+          "source_type": {
+            "type": "string",
+            "enum": [
+              "manual_entry",
+              "survey",
+              "bim",
+              "cad",
+              "owner_record",
+              "other"
+            ]
+          },
+          "source_reference": {
+            "type": "string"
+          },
+          "captured_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "population": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 0,
+            "description": "Population of the latest snapshot (any verification status); null when no snapshot exists."
+          },
+          "population_version": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "description": "Version of the latest snapshot; null when no snapshot exists."
+          },
+          "verification_status": {
+            "type": "string",
+            "enum": [
+              "unverified",
+              "verified",
+              "rejected"
+            ],
+            "nullable": true,
+            "description": "Verification status of the latest snapshot; null when no snapshot exists."
+          },
+          "population_source_type": {
+            "type": "string",
+            "enum": [
+              "manual_entry",
+              "survey",
+              "owner_record",
+              "other"
+            ],
+            "nullable": true,
+            "description": "Provenance source of the latest population snapshot."
+          },
+          "population_source_reference": {
+            "type": "string",
+            "nullable": true,
+            "description": "Provenance reference of the latest population snapshot."
+          },
+          "population_captured_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Capture time of the latest population snapshot."
+          }
+        }
+      },
+      "FloorCoverage": {
+        "type": "object",
+        "required": [
+          "status",
+          "floor_count",
+          "populated_floor_count",
+          "population_total",
+          "missing_snapshot_floor_ids",
+          "unverified_floor_ids",
+          "rejected_floor_ids"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "missing",
+              "partial",
+              "rejected",
+              "unverified",
+              "complete"
+            ]
+          },
+          "floor_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "populated_floor_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "population_total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "missing_snapshot_floor_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "unverified_floor_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "rejected_floor_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "FloorListResponse": {
+        "type": "object",
+        "required": [
+          "data",
+          "coverage"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FloorItem"
+            }
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/FloorCoverage"
+          }
+        }
+      },
+      "FloorResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/FloorItem"
+          }
+        }
+      },
+      "CreateFloorRequest": {
+        "type": "object",
+        "required": [
+          "floor_number",
+          "kind",
+          "label",
+          "source_type",
+          "source_reference"
+        ],
+        "properties": {
+          "floor_number": {
+            "type": "number",
+            "example": 0
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "basement",
+              "ground",
+              "upper",
+              "mezzanine"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "example": "Ground"
+          },
+          "elevation_m": {
+            "type": "number",
+            "nullable": true
+          },
+          "floor_area_m2": {
+            "type": "number",
+            "nullable": true
+          },
+          "source_type": {
+            "type": "string",
+            "enum": [
+              "manual_entry",
+              "survey",
+              "bim",
+              "cad",
+              "owner_record",
+              "other"
+            ]
+          },
+          "source_reference": {
+            "type": "string"
+          },
+          "captured_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "AppendFloorPopulationRequest": {
+        "type": "object",
+        "required": [
+          "population",
+          "source_type",
+          "source_reference"
+        ],
+        "properties": {
+          "population": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "source_type": {
+            "type": "string",
+            "enum": [
+              "manual_entry",
+              "survey",
+              "owner_record",
+              "other"
+            ]
+          },
+          "source_reference": {
+            "type": "string"
+          },
+          "captured_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "FloorPopulationSnapshot": {
+        "type": "object",
+        "required": [
+          "floor_id",
+          "version",
+          "population",
+          "verification_status",
+          "source_type",
+          "source_reference"
+        ],
+        "properties": {
+          "floor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "population": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "verification_status": {
+            "type": "string",
+            "enum": [
+              "unverified",
+              "verified",
+              "rejected"
+            ]
+          },
+          "source_type": {
+            "type": "string",
+            "enum": [
+              "manual_entry",
+              "survey",
+              "owner_record",
+              "other"
+            ]
+          },
+          "source_reference": {
+            "type": "string"
+          },
+          "captured_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "FloorPopulationSnapshotResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/FloorPopulationSnapshot"
+          }
+        }
+      },
+      "VerifyFloorSnapshotRequest": {
+        "type": "object",
+        "required": [
+          "verification_status"
+        ],
+        "properties": {
+          "verification_status": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "rejected"
+            ]
+          }
+        }
+      },
+      "ValidateFloorPopulationRequest": {
+        "type": "object",
+        "required": [
+          "population"
+        ],
+        "properties": {
+          "population": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        }
+      },
+      "FloorReadinessResponse": {
+        "type": "object",
+        "required": [
+          "building_id",
+          "coverage_status",
+          "floor_count",
+          "populated_floor_count",
+          "population_total",
+          "building_population",
+          "population_matches",
+          "floor_mode_eligible",
+          "reasons",
+          "missing_snapshot_floor_ids",
+          "unverified_floor_ids",
+          "rejected_floor_ids"
+        ],
+        "properties": {
+          "building_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "coverage_status": {
+            "type": "string",
+            "enum": [
+              "missing",
+              "partial",
+              "rejected",
+              "unverified",
+              "complete"
+            ]
+          },
+          "floor_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "populated_floor_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "population_total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "building_population": {
+            "type": "number"
+          },
+          "population_matches": {
+            "type": "boolean"
+          },
+          "floor_mode_eligible": {
+            "type": "boolean"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "missing_floor_data",
+                "incomplete_floor_data",
+                "rejected_floor_data",
+                "unverified_floor_data",
+                "floor_population_mismatch"
+              ]
+            }
+          },
+          "missing_snapshot_floor_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "unverified_floor_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "rejected_floor_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "FloorImportFloor": {
+        "type": "object",
+        "required": [
+          "floor_number",
+          "kind",
+          "label",
+          "population"
+        ],
+        "properties": {
+          "floor_number": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "basement",
+              "ground",
+              "upper",
+              "mezzanine"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "elevation_m": {
+            "type": "number",
+            "nullable": true
+          },
+          "floor_area_m2": {
+            "type": "number",
+            "nullable": true
+          },
+          "population": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "population_source_type": {
+            "type": "string",
+            "enum": [
+              "manual_entry",
+              "survey",
+              "owner_record",
+              "other"
+            ],
+            "description": "Provenance source for the initial population snapshot. Defaults to the envelope source_type; must be supplied per floor when the envelope source_type is bim or cad."
+          },
+          "population_source_reference": {
+            "type": "string",
+            "description": "Provenance reference for the initial population snapshot. Defaults to the envelope source_reference."
+          },
+          "population_captured_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Capture time for the initial population snapshot. Defaults to the envelope captured_at."
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true,
+            "description": "Stored on both the floor record and its initial population snapshot."
+          }
+        }
+      },
+      "FloorImportBuilding": {
+        "type": "object",
+        "required": [
+          "building_id",
+          "population",
+          "floors"
+        ],
+        "properties": {
+          "building_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "population": {
+            "type": "number",
+            "description": "Expected building population; must equal the exact sum of floor populations."
+          },
+          "floors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FloorImportFloor"
+            }
+          }
+        }
+      },
+      "FloorImportRequest": {
+        "type": "object",
+        "required": [
+          "source_type",
+          "source_reference",
+          "buildings"
+        ],
+        "properties": {
+          "dataset_reference": {
+            "type": "string",
+            "nullable": true,
+            "description": "Optional dataset label. Echoed in the import response; persisted provenance is stored per floor and per snapshot via source_type/source_reference/captured_at."
+          },
+          "source_type": {
+            "type": "string",
+            "enum": [
+              "manual_entry",
+              "survey",
+              "bim",
+              "cad",
+              "owner_record",
+              "other"
+            ]
+          },
+          "source_reference": {
+            "type": "string"
+          },
+          "captured_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Default capture time for floor records and population snapshots when no per-floor population_captured_at is supplied."
+          },
+          "buildings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FloorImportBuilding"
+            }
+          }
+        }
+      },
+      "FloorImportBuildingResult": {
+        "type": "object",
+        "required": [
+          "building_id",
+          "floor_count",
+          "floor_ids",
+          "population_total",
+          "coverage_status"
+        ],
+        "properties": {
+          "building_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "floor_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "floor_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "population_total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "coverage_status": {
+            "type": "string",
+            "enum": [
+              "unverified"
+            ]
+          }
+        }
+      },
+      "FloorImportResult": {
+        "type": "object",
+        "required": [
+          "dataset_reference",
+          "source_type",
+          "source_reference",
+          "buildings"
+        ],
+        "properties": {
+          "dataset_reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "source_type": {
+            "type": "string",
+            "enum": [
+              "manual_entry",
+              "survey",
+              "bim",
+              "cad",
+              "owner_record",
+              "other"
+            ]
+          },
+          "source_reference": {
+            "type": "string"
+          },
+          "buildings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FloorImportBuildingResult"
+            }
+          }
+        }
+      },
+      "FloorImportResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/FloorImportResult"
           }
         }
       }

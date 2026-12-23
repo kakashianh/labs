@@ -3,6 +3,7 @@ pub mod building_detail;
 pub mod building_models;
 pub mod building_neighbors;
 pub mod buildings;
+pub mod floors;
 pub mod health;
 pub mod openapi;
 pub mod regions;

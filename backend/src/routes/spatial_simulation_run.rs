@@ -56,6 +56,7 @@ pub fn router() -> Router<AppState> {
 pub struct SpatialSirRunSummaryResponse {
     pub simulation_id: Uuid,
     pub status: String,
+    pub simulation_mode: String,
     pub population_source: String,
     pub eligible_building_count: i64,
     pub excluded_building_count: i64,
@@ -69,7 +70,7 @@ pub async fn get_spatial_sir_run(
     Path(simulation_id): Path<Uuid>,
 ) -> Result<Json<SpatialSirRunSummaryResponse>> {
     let row = sqlx::query(
-        r#"SELECT r.id, r.status, r.population_source, TO_CHAR(r.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS completed_at,
+        r#"SELECT r.id, r.status, r.simulation_mode, r.population_source, TO_CHAR(r.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS completed_at,
                   (SELECT COUNT(*) FROM public.simulation_building_states s
                    WHERE s.simulation_id = r.id) AS eligible_building_count,
                   (SELECT COUNT(*) FROM public.simulation_building_exclusions e
@@ -88,6 +89,7 @@ pub async fn get_spatial_sir_run(
     Ok(Json(SpatialSirRunSummaryResponse {
         simulation_id: row.try_get("id")?,
         status: row.try_get("status")?,
+        simulation_mode: row.try_get("simulation_mode")?,
         population_source: row.try_get("population_source")?,
         eligible_building_count: row.try_get("eligible_building_count")?,
         excluded_building_count: row.try_get("excluded_building_count")?,

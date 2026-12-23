@@ -1,0 +1,26 @@
+{
+  "dataset_reference": "replace-with-dataset-id-YYYY-MM-DD",
+  "source_type": "manual_entry",
+  "source_reference": "replace-with-who-or-what-provided-these-counts",
+  "captured_at": null,
+  "buildings": [
+    {
+      "building_id": "00000000-0000-4000-8000-000000000000",
+      "population": 0,
+      "floors": [
+        {
+          "floor_number": 0,
+          "kind": "ground",
+          "label": "Ground",
+          "elevation_m": null,
+          "floor_area_m2": null,
+          "population": 0,
+          "population_source_type": "manual_entry",
+          "population_source_reference": "replace-with-population-source",
+          "population_captured_at": null,
+          "notes": null
+        }
+      ]
+    }
+  ]
+}

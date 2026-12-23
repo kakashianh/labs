@@ -65,7 +65,13 @@ async fn insert_building(pool: &sqlx::PgPool, region_id: Uuid, external_id: &str
     .expect("insert building")
 }
 
-fn insert_asset_sql(pool: &sqlx::PgPool, building_id: Uuid, lod: i16, uri: &str, status: &str) {
+async fn insert_asset_sql(
+    pool: &sqlx::PgPool,
+    building_id: Uuid,
+    lod: i16,
+    uri: &str,
+    status: &str,
+) {
     sqlx::query(
         r#"INSERT INTO public.building_model_assets
            (building_id, lod_level, format, asset_uri, source_type, source_reference,
@@ -183,6 +189,7 @@ async fn building_models_api_serves_static_assets_directory() {
     // The pilot asset is committed under backend/assets/lod3/ and served by
     // ServeDir with ASSETS_DIR defaulting to `assets`.
     let response = app
+        .clone()
         .oneshot(
             Request::builder()
                 .uri("/assets/lod3/lod3_building_4018212.glb")

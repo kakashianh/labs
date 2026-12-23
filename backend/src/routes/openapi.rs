@@ -65,6 +65,41 @@ mod tests {
             spec["paths"]["/api/v1/simulations/{simulation_id}/risk-aggregate"]["get"].is_object()
         );
         assert!(spec["paths"]["/api/v1/simulations/{simulation_id}/hotspots"]["get"].is_object());
+        assert!(spec["paths"]["/api/v1/buildings/{building_id}/floors"]["get"].is_object());
+        assert!(spec["paths"]["/api/v1/buildings/{building_id}/floors"]["post"].is_object());
+        assert!(
+            spec["paths"]["/api/v1/buildings/{building_id}/floors/validate-population"]["post"]
+                .is_object()
+        );
+        assert!(spec["paths"]["/api/v1/floors/{floor_id}/population"]["put"].is_object());
+        assert!(
+            spec["paths"]["/api/v1/floors/{floor_id}/population/{version}/verify"]["post"]
+                .is_object()
+        );
+        assert!(spec["paths"]["/api/v1/floors/import"]["post"].is_object());
+        assert!(spec["components"]["schemas"]["FloorItem"].is_object());
+        assert!(spec["components"]["schemas"]["FloorReadinessResponse"].is_object());
+        assert!(spec["components"]["schemas"]["FloorListResponse"].is_object());
+        assert!(spec["components"]["schemas"]["FloorImportRequest"].is_object());
+        assert!(spec["components"]["schemas"]["FloorImportResponse"].is_object());
+        let floor_item = &spec["components"]["schemas"]["FloorItem"]["properties"];
+        assert!(floor_item["population_source_type"].is_object());
+        assert!(floor_item["population_source_reference"].is_object());
+        assert!(floor_item["population_captured_at"].is_object());
+        let summary_schema = &spec["components"]["schemas"]["SpatialSirRunSummaryResponse"];
+        assert!(summary_schema["required"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("simulation_mode")));
+        assert_eq!(
+            summary_schema["properties"]["simulation_mode"]["enum"],
+            serde_json::json!(["building", "floor"])
+        );
+        assert_eq!(
+            spec["paths"]["/api/v1/floors/import"]["post"]["responses"]["400"]["content"]
+                ["application/json"]["schema"]["$ref"],
+            "#/components/schemas/ErrorResponse"
+        );
         assert!(spec["components"]["schemas"]["HotspotsResponse"].is_object());
         assert!(spec["components"]["schemas"]["Hotspot"].is_object());
         assert!(spec["components"]["schemas"]["RiskThresholds"].is_object());

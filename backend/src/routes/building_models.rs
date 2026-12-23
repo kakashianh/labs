@@ -6,7 +6,10 @@
 //! server-relative under `/assets/`, so the API can never hand out arbitrary
 //! filesystem paths.
 
-use crate::{error::{AppError, Result}, state::AppState};
+use crate::{
+    error::{AppError, Result},
+    state::AppState,
+};
 use axum::{
     extract::{Path, Query, State},
     routing::get,
@@ -114,11 +117,10 @@ pub async fn list_building_models(
     Path(building_id): Path<Uuid>,
     Query(query): Query<ModelsQuery>,
 ) -> Result<Json<DataResponse<Vec<ModelAssetItem>>>> {
-    let exists: Option<Uuid> =
-        sqlx::query_scalar("SELECT id FROM public.buildings WHERE id = $1")
-            .bind(building_id)
-            .fetch_optional(&state.db)
-            .await?;
+    let exists: Option<Uuid> = sqlx::query_scalar("SELECT id FROM public.buildings WHERE id = $1")
+        .bind(building_id)
+        .fetch_optional(&state.db)
+        .await?;
     if exists.is_none() {
         return Err(AppError::NotFound);
     }
