@@ -357,6 +357,9 @@ jobs:
         working-directory: frontend
         run: npm ci
 
+      - name: Check local synthetic demo runner syntax
+        run: node --check scripts/demo/run_floor_synthetic_demo.mjs
+
       - name: Run Oxlint
         working-directory: frontend
         run: npm run lint
