@@ -505,6 +505,20 @@ pub async fn verify_floor_snapshot(
     let Some(current) = current else {
         return Err(AppError::NotFound);
     };
+    let synthetic_run_id: Option<Uuid> = sqlx::query_scalar(
+        r#"SELECT b.synthetic_demo_run_id
+           FROM public.floors f
+           JOIN public.buildings b ON b.id = f.building_id
+           WHERE f.id = $1"#,
+    )
+    .bind(floor_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if synthetic_run_id.is_some() {
+        return Err(AppError::Conflict(
+            "synthetic demo snapshots intentionally remain unverified; their readiness is scoped to the demo run".into(),
+        ));
+    }
 
     if current != target && current != "unverified" {
         return Err(AppError::Conflict(format!(
