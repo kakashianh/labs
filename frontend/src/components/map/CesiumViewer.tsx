@@ -730,9 +730,11 @@ export default function CesiumViewer() {
     const ordered = [...floorStates.data].sort(
       (left, right) => left.floor_number - right.floor_number || left.floor_id.localeCompare(right.floor_id),
     )
-    for (const floor of ordered) {
-      const baseHeight = floor.floor_number * floorHeightMeters
-      const topHeight = (floor.floor_number + 1) * floorHeightMeters
+    for (const [stackIndex, floor] of ordered.entries()) {
+      // Use ordinal stack positions rather than floor_number * 3 so mezzanine
+      // levels (for example 0.5) never overlap adjacent schematic bands.
+      const baseHeight = stackIndex * floorHeightMeters
+      const topHeight = (stackIndex + 1) * floorHeightMeters
       const selected = floor.floor_id === selectedFloorId
       const entity = viewer.entities.add({
         id: `floor-stack:${floor.floor_id}`,
