@@ -83,3 +83,21 @@ curl -sS -X POST "$API/api/v1/buildings/5e372bf2-7abd-4ecc-b830-e64101a69f3f/flo
 - A new population version starts `unverified` and blocks floor mode until it
   is reviewed again. Building population remains per-run manual input (no
   global building population table).
+
+## P3-02G synthetic floor demo fixture
+
+`floor-synthetic-demo.json` is a separate, opt-in local/demo fixture:
+
+- 2 AOI building footprints, 3 floors each; synthetic building totals are 40 and 30 (floor totals match exactly).
+- The values were generated from scratch with seed `20261223`; `source_type` is `other` and the provenance begins with `SYNTHETIC:`.
+- These are fictional teaching/demo values, not measured occupancy, census data, or epidemiological observations. They are not inferred from footprints, height, floor area, or LOD3.
+- Do not import this fixture into production/Neon or use it for research claims. Use a local/dev database only and review the API's snapshot verification workflow as a demo-fixture review, not real-world validation.
+- Initial infected/recovered seeds are intentionally supplied at simulation initialization, not represented as observed case data in this import fixture.
+
+Import only after confirming the API points to a local/dev database:
+
+```bash
+curl -sS -X POST "$API/api/v1/floors/import" \
+  -H 'content-type: application/json' \
+  --data @data/floors/floor-synthetic-demo.json
+```
