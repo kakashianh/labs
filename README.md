@@ -235,7 +235,7 @@ a database containing real floor records. Then run from the repository root:
 node scripts/demo/run_floor_synthetic_demo.mjs
 ```
 
-The runner refuses non-loopback API hosts. It imports the fixture, verifies the
+The runner refuses non-loopback API hosts and also checks `DATABASE_URL` from the process environment or root `.env`; the database host must be loopback too. This prevents accidentally writing the fixture to the project's usual remote Neon database. It imports the fixture, verifies the
 new snapshots as a **demo-fixture review only**, validates exact building/floor
 population totals, initializes floor mode with an explicit deterministic seed
 (two initially infected persons on the first floor; zero on the other floors),
