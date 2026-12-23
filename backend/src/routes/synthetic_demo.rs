@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 const TOKEN_HEADER: &str = "x-p3-02g-provisioning-token";
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct ProvisionSyntheticDemoRequest {
     pub run_id: Uuid,
     pub center_longitude: f64,
