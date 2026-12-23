@@ -244,3 +244,21 @@ Không tạo endpoint cho đến khi API patterns và authorization hiện tại
 - Documented the local-only demo runner and synthetic-data limitations in root `README.md` and `data/floors/README.md`.
 
 **Validation is still pending:** this implementation was authored through GitHub file operations; no local Rust/Node toolchain or browser session was available in the authoring environment. Do not tick the P3-02G end-to-end, deterministic runtime, Cesium picking, timeline visual, or final acceptance checkboxes until PR CI and local browser acceptance have produced evidence. PR: https://github.com/kakashianh/labs/pull/91
+
+
+### P3-02G — Neon single-branch deployment decision (23/12/2026)
+
+**Runtime target approved:** use the existing Neon project `gis-3D`, existing `production` branch and `neondb` database only. Do not create a Neon project, branch, or database. Do not require a local PostgreSQL instance or local API for the user workflow.
+
+**Live Neon read-only inventory (MCP; no writes performed):** 1 region, 387 buildings, 387 staging buildings, 1 building model asset, 1 completed building-mode simulation, 30 building states, 1,230 building results; floor and floor-population tables currently have 0 rows. Eight SQLx migrations are recorded. Existing building-level data must remain untouched.
+
+**Critical correction:** both IDs in `floor-synthetic-demo.json` ( `5e372bf2-7abd-4ecc-b830-e64101a69f3f` and `00dc8ba2-2348-430a-8236-fece766c857f`) already exist in Neon and refer to real OSM buildings (`way/184065664`, `way/188584199`). They MUST NOT be used for synthetic floor data. The previous fixture's “separate synthetic data” assumption was incorrect.
+
+**Required implementation before any demo write:**
+1. Provision two dedicated synthetic building records under a dedicated synthetic region, with new UUIDs and collision-proof external IDs prefixed `synthetic:p3-02g:<run-id>:`; geometry must be explicitly schematic and not copied into the real-building identities.
+2. Keep all floor and population provenance prefixed `SYNTHETIC:`; do not represent synthetic population as surveyed/real-world verified. If the existing floor-mode API requires `verified`, document this as a demo-fixture review state and never reuse it as evidence of real population verification.
+3. Tag every demo run with a unique run/request ID and retain an explicit mapping of synthetic region/building/floor IDs. All cleanup must be opt-in and scoped by that exact run ID; no broad DELETE, TRUNCATE, reset, migration rollback, or mutation of real building rows.
+4. Runner must target the deployed API URL and existing Neon connection configured by the deployment. It must fail closed unless the operator explicitly enables a synthetic write and the preflight confirms the dedicated synthetic namespace is empty/consistent. No localhost-only requirement and no local DATABASE_URL requirement.
+5. Before enabling writes, add automated tests for idempotency, duplicate run rejection, partial failure handling, referential integrity, and proof that the 387 existing buildings and completed simulation remain unchanged.
+
+**Current status:** PR #91's runner is still local-only and its fixture IDs are unsafe for Neon because they point to real buildings. Do not run that runner against Neon. No Neon data has been inserted/updated/deleted as part of this inspection. The PR must be revised to implement the dedicated synthetic region/building provisioning path before runtime acceptance; CI/browser acceptance remains pending.
