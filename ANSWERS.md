@@ -1293,3 +1293,125 @@ Các điểm đã review thêm:
 ## 7. Cập nhật plan
 
 Đã tick 6/6 ô P3-02E trong `.task/[P3-02] - Floor-level Population and Epidemic Modeling/plan.md` kèm ghi chú bằng chứng và giới hạn kiểm chứng ở trên. Không tick P3-02F hoặc P3-02D implementation. Không commit/push; các file untracked `.freepi/`, `PROMT.md`, `package-lock.json` vẫn giữ nguyên và không đưa vào thay đổi.
+
+---
+
+# P3-02F — Validation, acceptance cho floor mode và building fallback (23/12/2026)
+
+## 1. Tổng quan
+
+Đã bổ sung bộ test acceptance riêng cho P3-02F và kiểm chứng toàn bộ tiêu chí trong plan:
+
+- Thêm `backend/tests/floor_acceptance.rs` (1 integration test end-to-end chạy tuần tự các kịch bản acceptance trên PostGIS 17-3.5).
+- Thêm 3 frontend test vào `frontend/src/services/floor-results.test.ts` cho việc tải đủ trang floor results, từ chối dữ liệu trang thiếu, và URL/consistency/409 của floor-states.
+- Thêm `--test floor_acceptance` vào CI Testcontainers.
+- Không sửa production code (engine/API/UI giữ nguyên như P3-02E); chỉ thêm test/CI và cập nhật tài liệu.
+
+## 2. Nội dung acceptance đã kiểm chứng
+
+### 2.1 Building không có floor data vẫn chạy building-level
+
+- Tạo building `plain` không có floor record; gọi `POST /api/v1/simulations/initialize` (population 30, initial_infected 1) và `/run` (steps 2).
+- Kết quả: 201; `building_count = 1`, `point_count = 3`; summary `simulation_mode = building`, `status = completed`.
+- `results`, `aggregate`, `risk-results` ở step 0 trả 200 với 1 building; DB có 3 building result rows, 0 floor result rows; conservation building đạt (`bad_rows = 0`).
+- `GET /floors?time_step=0` và `GET /buildings/{id}/floor-states?time_step=0` trả 409 `simulation_not_floor_mode`; `GET /api/v1/buildings/{plain}/floors` trả coverage `missing`, data rỗng.
+
+### 2.2 Tổng floor population khớp building population
+
+- Building A có 3 floor verified: ground 90, upper 10, upper zero 0; tổng = 100 khớp building population 100. `initialize-floor` trả 201; DB `SUM(simulation_floor_states.population) = 100` và `SUM(simulation_building_states.population) = 100`.
+- Building mismatch (floor 12 + 8 = 20) gọi với building population 21 bị từ chối 400 `floor_population_mismatch`; không có `simulation_runs` row cho request đó. Không có auto-rebalance.
+
+### 2.3 Từ chối floor mode khi floor data thiếu/không nhất quán
+
+Các case trong `floor_acceptance.rs` đều trả 400 và không tạo run row:
+
+- `floors: []` → `must declare at least one floor`.
+- Floor ID không tồn tại → `missing_floor_data`.
+- Chỉ khai báo một phần floor của building → `missing floor declaration`.
+- Tổng floor lệch building population → `floor_population_mismatch`.
+- Snapshot mới nhất `unverified` → `unverified_floor_data`.
+
+Ngoài ra matrix 22 case cũ trong `floor_simulation_api` vẫn chạy pass (gồm rejected, incomplete, superseded, duplicate, giới hạn 500 building/1000 floor, seed vượt population...).
+
+### 2.4 SIR invariants cho từng floor và aggregate building
+
+- Run building A với steps 4 tạo 15 floor result rows (3 floor × 5 step) và 5 building result rows.
+- SQL checks: 0 row vi phạm `S,I,R >= 0` hoặc `|S+I+R-N| <= 1e-9 + 1e-9*N` cho từng floor và từng building.
+- 0 mismatch khi so aggregate building với tổng floor theo từng step; mọi step building có đủ 3 floor rows.
+- Floor zero population đứng yên qua mọi step (`S=I=R=0`); floor ground có seed bị nhiễm tăng ở step 1.
+
+### 2.5 Deterministic time-step behavior
+
+- Tạo hai run riêng với cùng input/config (cùng floor, cùng seed, cùng `beta=0.4, gamma=0.1, dt=0.1, steps=4`).
+- So khớp exact toàn bộ 15 floor rows và 5 building rows theo `time`, `susceptible`, `infected`, `recovered`: 15/15 và 5/5 khớp.
+- Gọi lại `/run` trên run đầu với cùng config trả 200 `idempotent_replay = true`.
+
+### 2.6 Risk aggregation dùng tổng infected / tổng population
+
+- Building A step 0: ground 1/90 = 0.0111 (low), upper 2/10 = 0.2 (high), tổng building 3/100 = 0.03 (low).
+- `risk-results` và `floor-states` đều trả building: population 100, infected 3, ratio 0.03, risk `low`.
+- Nếu lấy trung bình không trọng số của floor sẽ là 0.1056 (medium), hoặc lấy max floor sẽ là high; kết quả thực tế đúng công thức `I_b/N_b`.
+- Step 1: kiểm ratio và risk level từ `risk-results` khớp trực tiếp công thức `infected / population` và ngưỡng risk-v1.
+- Risk floor zero population là `unclassified` với `zero_population`, `infection_ratio = null`.
+
+### 2.7 API/UI selection và fallback khi không có LOD3
+
+- Backend `floor_results_api` kiểm floor list/floor-states, lọc building/region, pagination, risk override và lỗi mode.
+- Frontend thêm 3 test trong `floor-results.test.ts`:
+  - `fetchAllFloorResults` ghép đủ 2 trang và giữ đúng simulation/time step.
+  - `fetchAllFloorResults` từ chối khi số row không khớp `pagination.total` (không hiển thị dữ liệu thiếu).
+  - `fetchBuildingFloorStates` gọi đúng URL building/floor-states + time_step, từ chối khi `floor_count` lệch `data.length`, và trả lỗi 409 `simulation_not_floor_mode` cho run building mode.
+- Các test cũ vẫn pass: `resolveFloorPick` validate UUID building+floor, `pickDefaultFloorId`, `sortFloorsForStack`, `groupFloorResultsByBuilding`, zero-pop unclassified, fallback label.
+- Panel và overlay đọc từ floor results API, không phụ thuộc LOD3; `npm run build` pass.
+- Giới hạn: chưa có E2E click/visual trên Cesium trong trình duyệt thật; chỉ kiểm helper, API integration, build và dev server HTTP 200 từ P3-02E.
+
+## 3. Kết quả chạy test
+
+- Backend Docker `rust:1.99.1-slim-bookworm`:
+  - `cargo fmt --all -- --check`: pass.
+  - `cargo clippy --all-targets --all-features -- -D warnings`: pass.
+  - `cargo test --lib`: **107 passed, 0 failed**.
+- Backend integration PostGIS 17-3.5 container tạm (`labs-floor-pg`, `FLOOR_TEST_DATABASE_URL`):
+  - `cargo test --test floor_acceptance -- --nocapture`: **1 passed, 0 failed**.
+  - Trước đó P3-02E đã chạy pass `floor_results_api` (1) và `floor_simulation_api` (1); P3-02F không sửa code production nên không chạy lại toàn bộ suite ngoài phạm vi thay đổi.
+- Frontend:
+  - `npm test`: **47 passed, 0 failed** (tăng từ 44 lên 47 do 3 test fetch floor mới).
+  - `npm run build` (`tsc -b && vite build`): pass.
+- CI: thêm `--test floor_acceptance` vào job Testcontainers.
+- Đã xoá container PostGIS tạm sau test.
+
+## 4. Tài liệu sử dụng
+
+### 4.1 Floor mode
+
+1. Nhập floor records kèm snapshot population có nguồn rõ ràng (qua `POST /api/v1/buildings/{building_id}/floors`, `PUT /api/v1/floors/{floor_id}/population` hoặc `POST /api/v1/floors/import`); nguồn verified và tổng population floor phải khớp building population đầu vào.
+2. Gọi `POST /api/v1/simulations/initialize-floor` với `request_id`, danh sách building population + floor seed (`initial_infected`, `initial_recovered` tuỳ chọn). Lỗi 400 nếu thiếu floor, snapshot chưa verified, hoặc lệch tổng population.
+3. Gọi `POST /api/v1/simulations/{simulation_id}/run` với `radius_m`, `beta`, `gamma`, `dt`, `steps`. Run hoàn tất ghi `simulation_floor_results` và aggregate `simulation_building_results`; floor mode baseline local-only, không có lây giữa tầng/building.
+4. Đọc kết quả: `GET /api/v1/simulations/{id}/floors?time_step=` (toàn bộ floor, lọc `building_id`/`region_id`) hoặc `GET /api/v1/simulations/{id}/buildings/{building_id}/floor-states?time_step=` (aggregate building + các floor).
+5. Trên UI: tải simulation ID ở panel Spatial SIR; panel Floor Explorer hiện danh sách building có floor results, chọn building/tầng để xem N/S/I/R/ratio/risk và stacked levels; overlay Cesium hiển thị nhãn tầng đang chọn. Không cần LOD3.
+
+### 4.2 Building fallback
+
+- Building không có floor data dùng flow cũ `POST /api/v1/simulations/initialize` + `/run`. Run ở mode `building`; các API floor trả 409 `simulation_not_floor_mode`; UI hiện thông báo run building mode không có floor results.
+
+### 4.3 Risk
+
+- Floor risk = `I_f/N_f` khi `N_f > 0`; `N_f = 0` → `unclassified` (`zero_population`).
+- Building risk trong floor mode = `I_b/N_b` từ building results, không lấy trung bình/không lấy max của floor.
+- Ngưỡng mặc định `risk-v1` (`low <= 0.05`, `medium <= 0.15`, còn lại `high`), có thể override qua `POST /api/v1/simulations/{id}/risk-classification`; đây là ngưỡng phân loại kỹ thuật, không phải ngưỡng y tế.
+
+## 5. Limitations (ghi rõ)
+
+- Baseline floor mode là local-only: không có lây truyền giữa các tầng hoặc giữa các building trong floor mode; không mô phỏng stairs/elevator/airflow/movement. Vì thiếu dữ liệu hiệu chỉnh, **không tuyên bố mô phỏng chính xác tiếp xúc thực tế**.
+- Coupling liên tầng (P3-02D Option B) chỉ là đề xuất, chưa triển khai; cần approval trước khi thêm code/migration/tham số.
+- Population floor là snapshot lưu theo run; không tự suy từ footprint, height, geometry hay mesh LOD3; không auto-rebalance khi tổng lệch; thay đổi snapshot sau khi tạo run không ảnh hưởng run đã tạo.
+- Chưa có floor records/run floor-mode trên Neon live; test dùng PostGIS container tạm. Muốn demo live cần nhập floor + snapshot verified, gọi `initialize-floor` và `/run`.
+- Chưa kiểm tra trực quan/tương tác Cesium (click overlay, vị trí nhãn, responsive) trong trình duyệt thật.
+- Không thêm mapping floor ↔ mesh metadata LOD3; đây là enhancement ngoài phạm vi bắt buộc.
+- Ngưỡng risk mặc định chỉ để phân loại kỹ thuật; không dùng làm khuyến nghị y tế.
+
+## 6. Cập nhật plan
+
+- Đã tick 8/8 ô P3-02F và 8/8 ô mục 10 “Tiêu chí nghiệm thu” trong `.task/[P3-02] - Floor-level Population and Epidemic Modeling/plan.md`, kèm ghi chú bằng chứng và giới hạn.
+- Không tick P3-02D implementation (vẫn chờ approval).
+- Không commit/push; các file untracked `.freepi/`, `PROMT.md`, `package-lock.json` giữ nguyên.

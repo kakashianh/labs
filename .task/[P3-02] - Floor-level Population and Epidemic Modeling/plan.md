@@ -138,15 +138,15 @@ State phải gắn với simulation/time step, không ghi đè population gốc:
 **Deliverable:** API và UI floor-level có fallback. *(23/12/2026 — hoàn tất code/OpenAPI/test/build; giới hạn đã ghi: không có dữ liệu floor/run floor trên Neon live và chưa kiểm tra trực quan/tương tác Cesium trong trình duyệt)*
 
 ### P3-02F — Validation and acceptance
-- [ ] Test building không có floor data vẫn chạy building-level simulation.
-- [ ] Test floor population tổng khớp building population.
-- [ ] Test từ chối floor-mode khi floor data thiếu/không nhất quán.
-- [ ] Test SIR invariants cho mỗi floor và aggregate building.
-- [ ] Test deterministic time-step behavior với cùng input/config.
-- [ ] Test risk aggregation dùng tổng infected / tổng population.
-- [ ] Test API/UI selection và fallback khi không có LOD3.
-- [ ] Ghi rõ limitations; không tuyên bố mô phỏng chính xác tiếp xúc thực tế nếu thiếu dữ liệu.
-**Deliverable:** acceptance report và tài liệu sử dụng.
+- [x] Test building không có floor data vẫn chạy building-level simulation. *(23/12/2026 — `backend/tests/floor_acceptance.rs` mục 6: building `plain` không có floor, `initialize` + `/run` building mode tạo 3 building rows, 0 floor rows, summary mode `building`, results/aggregate/risk-results đọc được, floor endpoints trả 409 `simulation_not_floor_mode`, GET floors coverage `missing`; regression cũ `floor_simulation_api` vẫn pass)*
+- [x] Test floor population tổng khớp building population. *(23/12/2026 — `floor_acceptance.rs` mục 2 chấp nhận tổng 90+10+0 = 100 khớp building population 100 và kiểm DB `SUM(simulation_floor_states.population) = 100`; mục 1 từ chối population 21 với tổng floor 20 (`floor_population_mismatch`) và không tạo run row; `floor_api` test readiness/mismatch vẫn pass)*
+- [x] Test từ chối floor-mode khi floor data thiếu/không nhất quán. *(23/12/2026 — `floor_acceptance.rs` mục 1: reject `floors: []`, floor ID không tồn tại (`missing_floor_data`), thiếu khai báo floor (`missing floor declaration`), lệch tổng population (`floor_population_mismatch`), snapshot `unverified` (`unverified_floor_data`); tất cả trả 400 và `simulation_runs` không có row; matrix 22 case cũ trong `floor_simulation_api` vẫn pass)*
+- [x] Test SIR invariants cho mỗi floor và aggregate building. *(23/12/2026 — `floor_acceptance.rs` mục 3: 15 floor rows + 5 building rows cho 3 floor × 5 step; SQL check 0 row vi phạm S/I/R ≥ 0 và `|S+I+R-N| <= 1e-9+1e-9*N` cho từng floor và building; 0 mismatch aggregate = tổng floor; floor N=0 đứng yên; unit test `floor_sir` và `floor_simulation_api` vẫn pass)*
+- [x] Test deterministic time-step behavior với cùng input/config. *(23/12/2026 — `floor_acceptance.rs` mục 4: hai run riêng với cùng input/config khớp exact toàn bộ 15 floor rows và 5 building rows (time, S, I, R); `/run` replay cùng config trả 200 `idempotent_replay=true`; test radius 100 vs 5000 trong `floor_simulation_api` vẫn xác nhận floor mode không coupling)*
+- [x] Test risk aggregation dùng tổng infected / tổng population. *(23/12/2026 — `floor_acceptance.rs` mục 5: building A có floor 1/90 low và 2/10 high; building risk từ 3/100 = 0.03 → low (không phải trung bình không trọng số 0.1056 → medium hay max floor high); đối chiếu `risk-results` và `floor-states` ở step 0/1 theo công thức `I_b/N_b`; `floor_results_api` test threshold override vẫn pass)*
+- [x] Test API/UI selection và fallback khi không có LOD3. *(23/12/2026 — `floor_results_api` kiểm API floor list/floor-states, lọc/pagination/selection; `frontend/src/services/floor-results.test.ts` thêm 3 test (47 frontend tests pass) cho tải đủ trang floor results, từ chối page thiếu, URL/consistency/409 của floor-states, kèm test cũ cho `resolveFloorPick` UUID, default floor, stack order, zero-pop unclassified; `npm run build` pass; panel/overlay đọc API không cần LOD3; lưu ý chưa có E2E click/visual trên trình duyệt Cesium)*
+- [x] Ghi rõ limitations; không tuyên bố mô phỏng chính xác tiếp xúc thực tế nếu thiếu dữ liệu. *(23/12/2026 — `ANSWERS.md` mục P3-02F ghi rõ baseline local-only không coupling, không có stairs/elevator/airflow/movement, risk-v1 không phải ngưỡng y tế, không suy population từ geometry/LOD3, không auto-rebalance, chưa có floor data live/E2E trình duyệt; decision record P3-02D giữ nguyên coupling chờ approval)*
+**Deliverable:** acceptance report và tài liệu sử dụng. *(23/12/2026 — acceptance report + hướng dẫn sử dụng + limitations đầy đủ trong `ANSWERS.md` mục P3-02F; `floor_acceptance` integration 1 pass; frontend 47 tests pass; backend 107 lib tests pass; build pass; không commit/push)*
 
 ## 7. API dự kiến
 
@@ -179,15 +179,14 @@ Không tạo endpoint cho đến khi API patterns và authorization hiện tại
 | Population thay đổi giữa run | SIR conservation sai | Snapshot population theo run; quy định effective time |
 
 ## 10. Tiêu chí nghiệm thu
-
-- [ ] Có domain model floor gắn với building ID, có convention và provenance.
-- [ ] Population floor được nhập/cung cấp rõ nguồn; không suy từ geometry/LOD3.
-- [ ] Tổng population floor được kiểm tra với building population; mismatch không được tự sửa.
-- [ ] Floor SIR có state theo simulation/time step và invariants được kiểm thử.
-- [ ] Building-level SIR hiện tại vẫn hoạt động với building không có floor data.
-- [ ] Aggregate building state/risk từ floor states có công thức xác định.
-- [ ] Transmission assumptions được tài liệu hóa; coupling liên tầng chỉ triển khai sau approval.
-- [ ] API/UI cho phép xem floor-level data và fallback khi không có LOD3.
+- [x] Có domain model floor gắn với building ID, có convention và provenance. *(23/12/2026 — migration `20261223000000_create_floor_domain.sql` + integrity migration `20261223000001`; `floors.building_id` FK, unique `(building_id, floor_number)`, snapshot append-only có `source_type`/`source_reference`/`version`; `floor_api` test convention/provenance/coverage pass)*
+- [x] Population floor được nhập/cung cấp rõ nguồn; không suy từ geometry/LOD3. *(23/12/2026 — API floor ingestion bắt buộc provenance, snapshot verified mới dùng cho floor mode; `floor_acceptance`/`floor_simulation_api` reject snapshot thiếu/unverified; UI ghi rõ LOD3 không phải nguồn population; không có code suy population từ geometry/model)*
+- [x] Tổng population floor được kiểm tra với building population; mismatch không được tự sửa. *(23/12/2026 — `floor_acceptance.rs` reject lệch 20 vs 21 với lỗi `floor_population_mismatch` và không tạo run; `floor.rs` so khớp chính xác, không tolerance/rebalance; test `floor_api` readiness pass)*
+- [x] Floor SIR có state theo simulation/time step và invariants được kiểm thử. *(23/12/2026 — `simulation_floor_states`/`simulation_floor_results`; `floor_acceptance.rs` kiểm 15 floor rows/5 step, conservation từng floor/building, aggregate = tổng floor, floor N=0 inert; unit test `floor_sir` pass)*
+- [x] Building-level SIR hiện tại vẫn hoạt động với building không có floor data. *(23/12/2026 — `floor_acceptance.rs` mục 6 và regression `floor_simulation_api`: building mode initialize/run/results/aggregate/risk hoạt động với 0 floor rows; floor endpoints trả 409)*
+- [x] Aggregate building state/risk từ floor states có công thức xác định. *(23/12/2026 — aggregate building = tổng S/I/R floor theo từng bước; risk building = `I_b/N_b` từ building results, không trung bình tầng; `floor_acceptance.rs` mục 5 với 3/100 low vs floor mean 0.1056; `floor_results_api` pass)*
+- [x] Transmission assumptions được tài liệu hóa; coupling liên tầng chỉ triển khai sau approval. *(23/12/2026 — `P3-02C-floor-sir-spec.md` baseline local-only; `P3-02D-inter-floor-decision-record.md` đề xuất Option B chờ approval, chưa có code/migration coupling; floor mode không gọi adjacency)*
+- [x] API/UI cho phép xem floor-level data và fallback khi không có LOD3. *(23/12/2026 — API `/floors` + `/floor-states`; `FloorExplorerPanel` stacked/2D list và overlay centroid footprint; frontend 47 tests + build pass, backend integration pass; chưa kiểm tra visual/click Cesium trên trình duyệt thật)*
 - [ ] Không thay đổi công thức SIR building-level hiện tại ngoài phạm vi đã review.
 - [ ] Có acceptance report; checklist chỉ tick khi có bằng chứng.
 
