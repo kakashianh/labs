@@ -36,6 +36,8 @@ fn default_building_radius() -> f64 {
 pub struct ProvisionedSyntheticBuilding {
     pub building_id: Uuid,
     pub external_id: String,
+    pub population: i32,
+    pub floor_ids: Vec<Uuid>,
 }
 
 #[derive(Debug, Serialize)]
@@ -122,20 +124,14 @@ pub async fn provision_synthetic_demo(
         .execute(&mut *tx)
         .await?;
 
-    if let Some(existing) = sqlx::query(
-        r#"SELECT r.region_id, b.id AS building_id, b.external_id
-           FROM public.p3_02g_demo_runs r
-           JOIN public.buildings b ON b.synthetic_demo_run_id = r.run_id
-           WHERE r.run_id = $1
-           ORDER BY b.external_id"#,
+    let existing_region: Option<Uuid> = sqlx::query_scalar(
+        "SELECT region_id FROM public.p3_02g_demo_runs WHERE run_id = $1",
     )
     .bind(request.run_id)
-    .fetch_all(&mut *tx)
-    .await?
-    .first()
-    .map(|row| row.try_get::<Uuid, _>("region_id"))
-    .transpose()?
-    {
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    if let Some(region_id) = existing_region {
         let rows = sqlx::query(
             r#"SELECT id AS building_id, external_id
                FROM public.buildings
@@ -151,21 +147,38 @@ pub async fn provision_synthetic_demo(
                     .into(),
             ));
         }
-        let buildings = rows
-            .into_iter()
-            .map(|row| {
-                Ok(ProvisionedSyntheticBuilding {
-                    building_id: row.try_get("building_id")?,
-                    external_id: row.try_get("external_id")?,
-                })
-            })
-            .collect::<std::result::Result<Vec<_>, sqlx::Error>>()?;
+        let mut buildings = Vec::with_capacity(2);
+        for (index, row) in rows.into_iter().enumerate() {
+            let building_id: Uuid = row.try_get("building_id")?;
+            let floor_rows = sqlx::query(
+                "SELECT id FROM public.floors WHERE building_id = $1 ORDER BY floor_number",
+            )
+            .bind(building_id)
+            .fetch_all(&mut *tx)
+            .await?;
+            if floor_rows.len() != 3 {
+                return Err(AppError::Conflict(
+                    "existing synthetic demo run has incomplete floor data; refusing implicit repair"
+                        .into(),
+                ));
+            }
+            let floor_ids = floor_rows
+                .into_iter()
+                .map(|floor| floor.try_get("id"))
+                .collect::<std::result::Result<Vec<Uuid>, sqlx::Error>>()?;
+            buildings.push(ProvisionedSyntheticBuilding {
+                building_id,
+                external_id: row.try_get("external_id")?,
+                population: if index == 0 { 40 } else { 30 },
+                floor_ids,
+            });
+        }
         tx.commit().await?;
         return Ok((
             StatusCode::OK,
             Json(ProvisionSyntheticDemoResponse {
                 run_id: request.run_id,
-                region_id: existing,
+                region_id,
                 buildings,
                 provenance: "SYNTHETIC:P3-02G",
                 geometry_kind: "schematic_not_surveyed",
@@ -240,9 +253,56 @@ pub async fn provision_synthetic_demo(
         .fetch_one(&mut *tx)
         .await?;
 
+        let floor_population = if index == 0 {
+            [18_i32, 12, 10]
+        } else {
+            [10_i32, 14, 6]
+        };
+        let mut floor_ids = Vec::with_capacity(3);
+        for (floor_index, population) in floor_population.into_iter().enumerate() {
+            let floor_number = floor_index as f64;
+            let kind = if floor_index == 0 { "ground" } else { "upper" };
+            let label = if floor_index == 0 {
+                "Ground".to_string()
+            } else {
+                floor_index.to_string()
+            };
+            let notes = "SYNTHETIC demo value; fictional teaching data, not measured. Verified only as a demo fixture.";
+            let floor_id: Uuid = sqlx::query_scalar(
+                r#"INSERT INTO public.floors
+                   (building_id, floor_number, kind, label, source_type,
+                    source_reference, notes)
+                   VALUES ($1, $2::DOUBLE PRECISION::NUMERIC, $3, $4,
+                           'other', $5, $6)
+                   RETURNING id"#,
+            )
+            .bind(building_id)
+            .bind(floor_number)
+            .bind(kind)
+            .bind(&label)
+            .bind(&source_reference)
+            .bind(notes)
+            .fetch_one(&mut *tx)
+            .await?;
+            sqlx::query(
+                r#"INSERT INTO public.floor_population_snapshots
+                   (floor_id, version, population, verification_status,
+                    source_type, source_reference, notes)
+                   VALUES ($1, 1, $2, 'verified', 'other', $3, $4)"#,
+            )
+            .bind(floor_id)
+            .bind(population)
+            .bind(&source_reference)
+            .bind(notes)
+            .execute(&mut *tx)
+            .await?;
+            floor_ids.push(floor_id);
+        }
         buildings.push(ProvisionedSyntheticBuilding {
             building_id,
             external_id,
+            population: floor_population.iter().sum(),
+            floor_ids,
         });
     }
 
