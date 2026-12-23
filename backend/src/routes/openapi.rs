@@ -100,6 +100,29 @@ mod tests {
             spec["paths"]["/api/v1/simulations/{simulation_id}/risk-aggregate"]["get"].is_object()
         );
         assert!(spec["paths"]["/api/v1/simulations/{simulation_id}/hotspots"]["get"].is_object());
+        assert!(spec["paths"]["/api/v1/simulations/{simulation_id}/floors"]["get"].is_object());
+        assert!(spec["paths"]
+            ["/api/v1/simulations/{simulation_id}/buildings/{building_id}/floor-states"]["get"]
+            .is_object());
+        assert!(spec["components"]["schemas"]["FloorResultItem"].is_object());
+        assert!(spec["components"]["schemas"]["FloorPagination"].is_object());
+        assert!(spec["components"]["schemas"]["FloorResultsResponse"].is_object());
+        assert!(spec["components"]["schemas"]["BuildingFloorStatesResponse"].is_object());
+        assert_eq!(
+            spec["paths"]["/api/v1/simulations/{simulation_id}/floors"]["get"]["parameters"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|p| p["name"] == "time_step" && p["required"] == true)
+                .count(),
+            1
+        );
+        assert!(spec["paths"]
+            ["/api/v1/simulations/{simulation_id}/buildings/{building_id}/floor-states"]["get"]
+            ["description"]
+            .as_str()
+            .unwrap()
+            .contains("I_b / N_b"));
         assert!(spec["paths"]["/api/v1/buildings/{building_id}/floors"]["get"].is_object());
         assert!(spec["paths"]["/api/v1/buildings/{building_id}/floors"]["post"].is_object());
         assert!(

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import * as Cesium from 'cesium'
 import 'cesium/Build/Cesium/Widgets/widgets.css'
 import { fetchAllModelAssets } from '../../services/building-models'
@@ -8,7 +8,12 @@ import { fetchBuildingDetail, fetchAllBuildings, fetchRegions } from '../../serv
 import { buildingsToFeatureCollection, isSelectedEntityRemoved } from '../../services/gis-data'
 import type { Building } from '../../types/gis'
 import SpatialSimulationControls, { type SpatialColorMetric } from '../simulation/SpatialSimulationControls'
+import FloorExplorerPanel from '../simulation/FloorExplorerPanel'
 import { getBuildingDisplayRisk, type SpatialSimulationFrame } from '../../services/spatial-simulation.ts'
+import {
+  resolveFloorPick,
+  type BuildingFloorStates,
+} from '../../services/floor-results.ts'
 
 type LoadState = 'loading' | 'ready' | 'empty' | 'error'
 
@@ -59,6 +64,8 @@ export default function CesiumViewer() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [basemapWarning, setBasemapWarning] = useState<string | null>(null)
   const [selectedBuildingId, setSelectedBuildingId] = useState<string | null>(null)
+  const [selectedFloorId, setSelectedFloorId] = useState<string | null>(null)
+  const [floorStates, setFloorStates] = useState<BuildingFloorStates | null>(null)
   const [buildingDetail, setBuildingDetail] = useState<Building | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState<string | null>(null)
@@ -78,6 +85,8 @@ export default function CesiumViewer() {
   const [lodModelError, setLodModelError] = useState<string | null>(null)
   const hotspotDataSourceRef = useRef<Cesium.GeoJsonDataSource | null>(null)
   const hotspotLoadVersionRef = useRef(0)
+  // P3-02E: overlay nhãn tầng đang chọn, gắn tại centroid footprint của building.
+  const floorOverlayEntityRef = useRef<Cesium.Entity | null>(null)
   const clearSelectionRef = useRef<(() => void) | null>(null)
   const selectedBuildingIdRef = useRef<string | null>(null)
   const selectionModeRef = useRef(false)
@@ -244,6 +253,7 @@ export default function CesiumViewer() {
       restoreSelectedStyle()
       selectedBuildingIdRef.current = null
       setSelectedBuildingId(null)
+      setSelectedFloorId(null)
     }
     clearSelectionRef.current = clearSelection
 
@@ -328,6 +338,7 @@ export default function CesiumViewer() {
                 setSimulationSelectedBuildingIds(next)
                 return
               }
+              if (selectedBuildingIdRef.current !== modelBuildingId) setSelectedFloorId(null)
               selectedBuildingIdRef.current = modelBuildingId
               setSelectedBuildingId(modelBuildingId)
               return
@@ -349,11 +360,28 @@ export default function CesiumViewer() {
             clearSelection()
             return
           }
+          // P3-02E: overlay tầng mang cả building_id và floor_id; picking phải
+          // trả đúng cặp này trước khi kiểm tra polygon.
+          const pickedFloor = resolveFloorPick({
+            buildingId: entity.properties?.buildingId?.getValue(Cesium.JulianDate.now()),
+            floorId: entity.properties?.floorId?.getValue(Cesium.JulianDate.now()),
+          })
+          if (pickedFloor) {
+            setSelectedHotspotId(null)
+            if (selectedBuildingIdRef.current !== pickedFloor.buildingId) {
+              restoreSelectedStyle()
+              selectedBuildingIdRef.current = pickedFloor.buildingId
+              setSelectedBuildingId(pickedFloor.buildingId)
+            }
+            setSelectedFloorId(pickedFloor.floorId)
+            return
+          }
           if (!entity.polygon) return
           setSelectedHotspotId(null)
 
           const propertyId = entity.properties?.buildingId?.getValue(Cesium.JulianDate.now())
           if (typeof propertyId !== 'string' || !UUID_PATTERN.test(propertyId)) return
+          if (selectedBuildingIdRef.current !== propertyId) setSelectedFloorId(null)
 
           if (selectionModeRef.current) {
             const current = new Set(simulationSelectionRef.current)
@@ -481,6 +509,7 @@ export default function CesiumViewer() {
       setLodModelLoading(false)
       buildingDataSourceRef.current = null
       hotspotDataSourceRef.current = null
+      floorOverlayEntityRef.current = null
       viewerRef.current = null
       hotspotLoadVersionRef.current += 1
       clickHandler.destroy()
@@ -609,6 +638,62 @@ export default function CesiumViewer() {
     }
   }, [spatialFrame, hotspotLayerVisible, loadState])
 
+  // P3-02E: overlay floor đang chọn. Neo vào centroid footprint có sẵn (polygon
+  // hoặc extrusion), không phụ thuộc LOD3; nhãn mang buildingId + floorId để
+  // click trả đúng cặp đang chọn.
+  useEffect(() => {
+    const viewer = viewerRef.current
+    if (!viewer || viewer.isDestroyed()) return
+    const previous = floorOverlayEntityRef.current
+    if (previous) {
+      viewer.entities.remove(previous)
+      floorOverlayEntityRef.current = null
+    }
+    if (!floorStates || !selectedFloorId) return
+    const floor = floorStates.data.find((item) => item.floor_id === selectedFloorId)
+    if (!floor) return
+    const dataSource = buildingDataSourceRef.current
+    const buildingEntity = dataSource?.entities.values.find(
+      (entity) =>
+        entity.properties?.buildingId?.getValue(Cesium.JulianDate.now()) === floor.building_id,
+    )
+    const hierarchy = buildingEntity?.polygon?.hierarchy?.getValue(Cesium.JulianDate.now())
+    const positions = hierarchy?.positions
+    if (!positions || positions.length === 0) return
+    const center = Cesium.BoundingSphere.fromPoints(positions).center
+    const cartographic = Cesium.Cartographic.fromCartesian(center)
+    if (!cartographic) return
+
+    const text = [
+      `Tầng ${floor.label} (#${floor.floor_number})`,
+      `N ${floor.population} · S ${floor.susceptible} · I ${floor.infected} · R ${floor.recovered}`,
+      `Risk ${floor.risk_level}${floor.infection_ratio === null ? '' : ` (${(floor.infection_ratio * 100).toFixed(2)}%)`}`,
+    ].join('\n')
+    const overlay = viewer.entities.add({
+      position: Cesium.Cartesian3.fromRadians(cartographic.longitude, cartographic.latitude, 25),
+      properties: new Cesium.PropertyBag({
+        buildingId: floor.building_id,
+        floorId: floor.floor_id,
+      }),
+      label: {
+        text,
+        font: '12px system-ui, sans-serif',
+        fillColor: Cesium.Color.WHITE,
+        outlineColor: Cesium.Color.BLACK,
+        outlineWidth: 3,
+        style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+        showBackground: true,
+        backgroundColor: Cesium.Color.fromCssColorString('#0f172a').withAlpha(0.9),
+        backgroundPadding: new Cesium.Cartesian2(8, 6),
+        verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+        horizontalOrigin: Cesium.HorizontalOrigin.CENTER,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      },
+    })
+    floorOverlayEntityRef.current = overlay
+    viewer.scene.requestRender()
+  }, [floorStates, selectedFloorId, loadState])
+
   useEffect(() => {
     selectionModeRef.current = simulationSelectionMode
   }, [simulationSelectionMode])
@@ -625,8 +710,29 @@ export default function CesiumViewer() {
 
   const closeBuildingPanel = () => clearSelectionRef.current?.()
 
+  const handleFloorStatesChange = useCallback(
+    (states: BuildingFloorStates | null) => setFloorStates(states),
+    [],
+  )
+
+  const handleFloorBuildingSelect = useCallback((buildingId: string) => {
+    if (selectedBuildingIdRef.current !== buildingId) {
+      selectedBuildingIdRef.current = buildingId
+      setSelectedBuildingId(buildingId)
+      setSelectedFloorId(null)
+    }
+  }, [])
+
+  const handleFloorSelect = useCallback((buildingId: string, floorId: string) => {
+    if (selectedBuildingIdRef.current !== buildingId) {
+      selectedBuildingIdRef.current = buildingId
+      setSelectedBuildingId(buildingId)
+    }
+    setSelectedFloorId(floorId)
+  }, [])
+
   return (
-    <div className="map-shell">
+    <div className={`map-shell${spatialFrame ? ' has-floor-explorer' : ''}`}>
       <div
         className="cesium-map-container"
         data-testid="cesium-viewer"
@@ -690,6 +796,21 @@ export default function CesiumViewer() {
           </aside>
         ) : null
       })()}
+      {spatialFrame && (
+        <FloorExplorerPanel
+          simulation={{
+            simulationId: spatialFrame.summary.simulation_id,
+            timeStep: spatialFrame.time_step,
+            time: spatialFrame.time,
+            simulationMode: spatialFrame.summary.simulation_mode,
+          }}
+          selectedBuildingId={selectedBuildingId}
+          selectedFloorId={selectedFloorId}
+          onSelectBuilding={handleFloorBuildingSelect}
+          onSelectFloor={handleFloorSelect}
+          onFloorStatesChange={handleFloorStatesChange}
+        />
+      )}
       {selectedBuildingId && (
         <BuildingInfoPanel
           building={buildingDetail}

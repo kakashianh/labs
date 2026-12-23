@@ -644,3 +644,239 @@ body {
 .spatial-simulation-panel.is-collapsed .spatial-panel-header {
   margin-bottom: 0;
 }
+
+/* P3-02E: floor explorer (fallback stack/2D list, does not require LOD3). */
+.map-shell.has-floor-explorer .building-info-panel {
+  max-height: calc(54% - 24px);
+}
+
+.floor-explorer-panel {
+  position: absolute;
+  z-index: 19;
+  right: 16px;
+  bottom: 16px;
+  width: min(380px, calc(100% - 32px));
+  max-height: min(46vh, 460px);
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid rgb(148 163 184 / 28%);
+  border-radius: 12px;
+  background: rgb(15 23 42 / 96%);
+  color: #e2e8f0;
+  box-shadow: 0 14px 36px rgb(0 0 0 / 34%);
+  backdrop-filter: blur(14px);
+}
+
+.floor-explorer-panel.is-collapsed {
+  max-height: none;
+  overflow: visible;
+  padding-bottom: 10px;
+}
+
+.floor-explorer-body {
+  display: grid;
+  gap: 10px;
+  font-size: 11px;
+}
+
+.floor-explorer-context,
+.floor-explorer-note,
+.floor-explorer-hint {
+  margin: 0;
+  color: #94a3b8;
+  font-size: 10px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.floor-explorer-note code {
+  color: #dbeafe;
+}
+
+.floor-building-summary,
+.floor-detail,
+.floor-stack {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid rgb(148 163 184 / 22%);
+  border-radius: 9px;
+  background: rgb(30 41 59 / 62%);
+}
+
+.floor-building-summary > header,
+.floor-detail > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.floor-building-summary h3,
+.floor-detail h3,
+.floor-stack-header h3 {
+  margin: 0;
+  color: #f8fafc;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.floor-summary-label {
+  margin: 0 0 3px;
+  color: #c4b5fd;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .08em;
+}
+
+.floor-risk-badge {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border: 1px solid rgb(148 163 184 / 35%);
+  border-radius: 999px;
+  color: #e2e8f0;
+  font-size: 9px;
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+
+.floor-risk-badge.floor-risk-low { border-color: #22c55e; color: #86efac; }
+.floor-risk-badge.floor-risk-medium { border-color: #f59e0b; color: #fcd34d; }
+.floor-risk-badge.floor-risk-high { border-color: #ef4444; color: #fca5a5; }
+.floor-risk-badge.floor-risk-unclassified { border-color: #94a3b8; color: #cbd5e1; }
+
+.floor-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+}
+
+.floor-metric-grid div {
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 6px;
+  background: rgb(15 23 42 / 72%);
+}
+
+.floor-metric-grid dt,
+.floor-detail-fields dt {
+  color: #94a3b8;
+  font-size: 9px;
+}
+
+.floor-metric-grid dd,
+.floor-detail-fields dd {
+  margin: 0;
+  color: #f8fafc;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.floor-stack-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.floor-stack-header small {
+  color: #94a3b8;
+  font-size: 9px;
+}
+
+.floor-stack-list {
+  display: grid;
+  gap: 6px;
+}
+
+.floor-stack-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 8px;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid rgb(148 163 184 / 28%);
+  border-left-width: 4px;
+  border-radius: 7px;
+  background: rgb(15 23 42 / 76%);
+  color: #e2e8f0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.floor-stack-row.floor-risk-low { border-left-color: #22c55e; }
+.floor-stack-row.floor-risk-medium { border-left-color: #f59e0b; }
+.floor-stack-row.floor-risk-high { border-left-color: #ef4444; }
+.floor-stack-row.floor-risk-unclassified { border-left-color: #94a3b8; }
+
+.floor-stack-row:hover {
+  border-color: #a78bfa;
+}
+
+.floor-stack-row.is-selected {
+  border-color: #c4b5fd;
+  background: rgb(76 29 149 / 55%);
+  box-shadow: 0 0 0 2px rgb(167 139 250 / 22%);
+}
+
+.floor-stack-title {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.floor-stack-title strong {
+  color: #f8fafc;
+  font-size: 11px;
+}
+
+.floor-stack-title small {
+  color: #94a3b8;
+  font-size: 9px;
+}
+
+.floor-stack-metrics {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: #cbd5e1;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.floor-stack-metrics strong {
+  color: #f8fafc;
+}
+
+.floor-detail-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+  margin: 0;
+}
+
+.floor-detail-fields div {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .map-shell.has-floor-explorer .building-info-panel {
+    max-height: 34%;
+  }
+
+  .floor-explorer-panel {
+    right: 12px;
+    bottom: 12px;
+    left: 12px;
+    width: auto;
+    max-height: 38vh;
+    padding: 12px;
+  }
+}

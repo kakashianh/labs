@@ -3,6 +3,7 @@ import { getJson } from './api-client.ts'
 export interface SpatialSimulationSummary {
   simulation_id: string
   status: string
+  simulation_mode: 'building' | 'floor'
   population_source: string
   eligible_building_count: number
   excluded_building_count: number

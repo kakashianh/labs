@@ -155,7 +155,7 @@ async fn completed_run_config(db: &sqlx::PgPool, simulation_id: Uuid) -> Result<
         .unwrap_or_else(|| serde_json::json!({})))
 }
 
-fn thresholds_from_config(config: &serde_json::Value) -> Result<RiskThresholds> {
+pub(crate) fn thresholds_from_config(config: &serde_json::Value) -> Result<RiskThresholds> {
     let thresholds: RiskThresholds = match config.get("risk_classification") {
         Some(value) => serde_json::from_value(value.clone())
             .map_err(|error| AppError::Internal(error.into()))?,

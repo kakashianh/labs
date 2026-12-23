@@ -12,6 +12,7 @@ pub fn router(state: AppState) -> Router {
     let building_neighbor_routes = routes::building_neighbors::router().with_state(state.clone());
     let building_model_routes = routes::building_models::router().with_state(state.clone());
     let floor_routes = routes::floors::router().with_state(state.clone());
+    let floor_results_routes = routes::floor_results::router().with_state(state.clone());
     let floor_simulation_init_routes =
         routes::floor_simulation_init::router().with_state(state.clone());
     let region_routes = routes::regions::router().with_state(state.clone());
@@ -38,6 +39,7 @@ pub fn router(state: AppState) -> Router {
         .merge(building_neighbor_routes)
         .merge(building_model_routes)
         .merge(floor_routes)
+        .merge(floor_results_routes)
         .merge(floor_simulation_init_routes)
         .merge(region_routes)
         .merge(openapi_routes)

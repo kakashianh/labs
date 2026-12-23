@@ -1753,6 +1753,200 @@
           }
         }
       }
+    },
+    "/api/v1/simulations/{simulation_id}/floors": {
+      "get": {
+        "operationId": "listFloorResults",
+        "summary": "List floor-level population, SIR results and risk at a time step",
+        "description": "Returns a stable page of floor-mode results for a completed simulation run at one time step. Population is the floor snapshot stored in the run state, not the latest floor snapshot or any LOD3 mesh. Floor risk uses I_f / N_f with the run risk threshold snapshot; floors with N_f = 0 are unclassified with zero_population. Only floor-mode completed runs are readable; building-mode runs return 409 simulation_not_floor_mode. Floors are ordered by building_id, floor_number, floor_id.",
+        "parameters": [
+          {
+            "name": "simulation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "time_step",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "building_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Filter to one building."
+          },
+          {
+            "name": "region_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Filter to one region."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Floor results for the selected time step.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FloorResultsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid time_step, building_id, region_id or pagination.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Simulation, time step, building filter or region filter does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Simulation is not completed (simulation_not_completed) or is not floor mode (simulation_not_floor_mode).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": "simulation_not_floor_mode"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/simulations/{simulation_id}/buildings/{building_id}/floor-states": {
+      "get": {
+        "operationId": "getBuildingFloorStates",
+        "summary": "Get floor states and aggregate building risk for one building",
+        "description": "Returns the building aggregate SIR state and risk plus all floor-level results at one time step for one building in a completed floor-mode run. Building population and risk come from the run building state and aggregate results (I_b / N_b), never from an unweighted mean of floor risks. Floor risk uses I_f / N_f; floors with N_f = 0 are unclassified with zero_population. Building-mode runs return 409 simulation_not_floor_mode.",
+        "parameters": [
+          {
+            "name": "simulation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "building_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "time_step",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Building aggregate and floor states for the selected building and time step.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildingFloorStatesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid time_step.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Simulation, time step, building or building floor result does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Simulation is not completed (simulation_not_completed) or is not floor mode (simulation_not_floor_mode).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": "simulation_not_floor_mode"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3962,6 +4156,264 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/InitializedFloorBuilding"
+            }
+          }
+        }
+      },
+      "FloorResultItem": {
+        "type": "object",
+        "required": [
+          "floor_id",
+          "building_id",
+          "region_id",
+          "floor_number",
+          "kind",
+          "label",
+          "population",
+          "susceptible",
+          "infected",
+          "recovered",
+          "infection_ratio",
+          "risk_level",
+          "unclassified_reason",
+          "population_snapshot_id",
+          "population_version",
+          "verification_status"
+        ],
+        "properties": {
+          "floor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "building_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "region_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "floor_number": {
+            "type": "number",
+            "description": "Signed storey number: 0 ground, positive upper, negative basement, .5 mezzanine."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "basement",
+              "ground",
+              "upper",
+              "mezzanine"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "elevation_m": {
+            "type": "number",
+            "nullable": true
+          },
+          "floor_area_m2": {
+            "type": "number",
+            "nullable": true
+          },
+          "population": {
+            "type": "number",
+            "format": "double",
+            "minimum": 0,
+            "description": "Floor population snapshot stored in the simulation run state (N_f)."
+          },
+          "susceptible": {
+            "type": "number",
+            "format": "double"
+          },
+          "infected": {
+            "type": "number",
+            "format": "double"
+          },
+          "recovered": {
+            "type": "number",
+            "format": "double"
+          },
+          "infection_ratio": {
+            "type": "number",
+            "format": "double",
+            "nullable": true,
+            "description": "I_f / N_f when N_f > 0; null when unclassified."
+          },
+          "risk_level": {
+            "$ref": "#/components/schemas/RiskLevel"
+          },
+          "unclassified_reason": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "missing_population",
+              "zero_population",
+              null
+            ]
+          },
+          "population_snapshot_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "population_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "verification_status": {
+            "type": "string",
+            "enum": [
+              "unverified",
+              "verified",
+              "rejected"
+            ]
+          }
+        }
+      },
+      "FloorPagination": {
+        "type": "object",
+        "required": [
+          "page",
+          "page_size",
+          "total",
+          "total_pages"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "page_size": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "total_pages": {
+            "type": "integer"
+          }
+        }
+      },
+      "FloorResultsResponse": {
+        "type": "object",
+        "required": [
+          "simulation_id",
+          "time_step",
+          "time",
+          "thresholds",
+          "data",
+          "pagination"
+        ],
+        "properties": {
+          "simulation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "time_step": {
+            "type": "integer"
+          },
+          "time": {
+            "type": "number",
+            "format": "double"
+          },
+          "thresholds": {
+            "$ref": "#/components/schemas/RiskThresholds"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FloorResultItem"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/FloorPagination"
+          }
+        }
+      },
+      "BuildingFloorStatesResponse": {
+        "type": "object",
+        "required": [
+          "simulation_id",
+          "time_step",
+          "time",
+          "building_id",
+          "region_id",
+          "thresholds",
+          "population",
+          "susceptible",
+          "infected",
+          "recovered",
+          "infection_ratio",
+          "risk_level",
+          "unclassified_reason",
+          "floor_count",
+          "data"
+        ],
+        "properties": {
+          "simulation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "time_step": {
+            "type": "integer"
+          },
+          "time": {
+            "type": "number",
+            "format": "double"
+          },
+          "building_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "region_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "thresholds": {
+            "$ref": "#/components/schemas/RiskThresholds"
+          },
+          "population": {
+            "type": "number",
+            "format": "double"
+          },
+          "susceptible": {
+            "type": "number",
+            "format": "double"
+          },
+          "infected": {
+            "type": "number",
+            "format": "double"
+          },
+          "recovered": {
+            "type": "number",
+            "format": "double"
+          },
+          "infection_ratio": {
+            "type": "number",
+            "format": "double",
+            "nullable": true,
+            "description": "I_b / N_b from building aggregate results."
+          },
+          "risk_level": {
+            "$ref": "#/components/schemas/RiskLevel"
+          },
+          "unclassified_reason": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "missing_population",
+              "zero_population",
+              null
+            ]
+          },
+          "floor_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FloorResultItem"
             }
           }
         }
