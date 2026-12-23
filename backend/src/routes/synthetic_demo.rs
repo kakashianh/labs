@@ -116,6 +116,8 @@ pub async fn provision_synthetic_demo(
     authorize(&headers)?;
     validate_request(&request)?;
 
+    let request_payload = serde_json::to_value(&request)
+        .map_err(|error| AppError::Internal(error.into()))?;
     let mut tx = state.db.begin().await?;
     // Serialize retries of the same idempotency key. Hash collisions only
     // serialize unrelated requests; they cannot mix their rows.
@@ -124,14 +126,21 @@ pub async fn provision_synthetic_demo(
         .execute(&mut *tx)
         .await?;
 
-    let existing_region: Option<Uuid> = sqlx::query_scalar(
-        "SELECT region_id FROM public.p3_02g_demo_runs WHERE run_id = $1",
+    let existing_run = sqlx::query(
+        "SELECT region_id, request_payload FROM public.p3_02g_demo_runs WHERE run_id = $1",
     )
     .bind(request.run_id)
     .fetch_optional(&mut *tx)
     .await?;
 
-    if let Some(region_id) = existing_region {
+    if let Some(existing_run) = existing_run {
+        let region_id: Uuid = existing_run.try_get("region_id")?;
+        let existing_payload: serde_json::Value = existing_run.try_get("request_payload")?;
+        if existing_payload != request_payload {
+            return Err(AppError::Conflict(
+                "run_id was already used with a different provisioning payload".into(),
+            ));
+        }
         let rows = sqlx::query(
             r#"SELECT id AS building_id, external_id
                FROM public.buildings
@@ -210,10 +219,11 @@ pub async fn provision_synthetic_demo(
     .await?;
 
     sqlx::query(
-        "INSERT INTO public.p3_02g_demo_runs (run_id, region_id) VALUES ($1, $2)",
+        "INSERT INTO public.p3_02g_demo_runs (run_id, region_id, request_payload) VALUES ($1, $2, $3)",
     )
     .bind(request.run_id)
     .bind(region_id)
+    .bind(&request_payload)
     .execute(&mut *tx)
     .await?;
 
