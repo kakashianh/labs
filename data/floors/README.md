@@ -101,3 +101,24 @@ curl -sS -X POST "$API/api/v1/floors/import" \
   -H 'content-type: application/json' \
   --data @data/floors/floor-synthetic-demo.json
 ```
+
+
+### Run the full local demo
+
+From the repository root, with the backend connected to a **disposable local/dev
+PostGIS database**:
+
+```bash
+node scripts/demo/run_floor_synthetic_demo.mjs
+```
+
+The script imports this fixture, verifies each version-1 snapshot as a
+demo-fixture review, validates the exact building population totals, initializes
+floor mode, and runs 30 steps. It refuses a non-loopback API host. Use a clean
+local/dev database: the script does not delete existing data, and re-importing
+the same fixture into the same database is rejected by floor uniqueness rules.
+Never run it against Neon/production.
+
+The deterministic seed is two initially infected persons on the first floor of
+the first building; every other floor starts with zero infected and recovered.
+The script prints the resulting `simulation_id` for loading in the frontend.
