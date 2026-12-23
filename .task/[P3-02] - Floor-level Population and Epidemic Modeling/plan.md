@@ -152,7 +152,7 @@ State phải gắn với simulation/time step, không ghi đè population gốc:
 **Mục tiêu:** có thể mở ứng dụng, nạp một kịch bản floor-level tự tạo, chạy SIR theo thời gian và quan sát kết quả theo tầng trên bản đồ 3D. P3-02G là demo/engineering acceptance, không biến dữ liệu giả thành dữ liệu nghiên cứu thực tế.
 
 **Nguyên tắc dữ liệu synthetic**
-- [ ] Tạo fixture riêng `data/floors/floor-synthetic-demo.json` theo đúng schema import hiện tại; tối thiểu 2 building trong AOI, mỗi building tối thiểu 2 floor, tổng population từng building khớp chính xác tổng floor.
+- [x] Tạo fixture riêng `data/floors/floor-synthetic-demo.json` theo đúng schema import hiện tại; 2 building trong AOI × 3 floor, population building 40/30 khớp chính xác tổng floor 40/30. *(23/12/2026 — commit `fa4e030`; dữ liệu 100% synthetic, source_reference có prefix `SYNTHETIC:`, seed `20261223`, không đo đạc/không suy từ geometry; chưa import vào Neon)*
 - [ ] Dữ liệu population, initial infected/recovered và mọi số liệu kịch bản phải được sinh mới bằng quy tắc deterministic, cố định seed; không sao chép/đảo ID hay giả làm số liệu khảo sát.
 - [ ] Đặt `source_type: "other"` và `source_reference` bắt đầu bằng `SYNTHETIC:`; ghi rõ trong notes/README rằng population và epidemic seeds là giả lập, không đo đạc, không suy từ footprint/height/floor area/LOD3.
 - [ ] Giữ fixture synthetic tách khỏi dữ liệu raw/production; không tự động import vào Neon hoặc môi trường dùng cho phân tích thực. Chỉ chạy trên local/dev DB bằng thao tác opt-in rõ ràng.
