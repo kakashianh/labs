@@ -1,0 +1,74 @@
+{
+  "dataset_reference": "p3-02g-synthetic-floor-demo-v1-seed-20261223",
+  "source_type": "other",
+  "source_reference": "SYNTHETIC: generated from scratch for local/demo only; seed=20261223; population is fictional and not measured or inferred from building geometry.",
+  "captured_at": null,
+  "buildings": [
+    {
+      "building_id": "5e372bf2-7abd-4ecc-b830-e64101a69f3f",
+      "population": 40,
+      "floors": [
+        {
+          "floor_number": 0,
+          "kind": "ground",
+          "label": "Ground",
+          "elevation_m": null,
+          "floor_area_m2": null,
+          "population": 18,
+          "notes": "SYNTHETIC demo value; not measured."
+        },
+        {
+          "floor_number": 1,
+          "kind": "upper",
+          "label": "1",
+          "elevation_m": null,
+          "floor_area_m2": null,
+          "population": 12,
+          "notes": "SYNTHETIC demo value; not measured."
+        },
+        {
+          "floor_number": 2,
+          "kind": "upper",
+          "label": "2",
+          "elevation_m": null,
+          "floor_area_m2": null,
+          "population": 10,
+          "notes": "SYNTHETIC demo value; not measured."
+        }
+      ]
+    },
+    {
+      "building_id": "00dc8ba2-2348-430a-8236-fece766c857f",
+      "population": 30,
+      "floors": [
+        {
+          "floor_number": 0,
+          "kind": "ground",
+          "label": "Ground",
+          "elevation_m": null,
+          "floor_area_m2": null,
+          "population": 10,
+          "notes": "SYNTHETIC demo value; not measured."
+        },
+        {
+          "floor_number": 1,
+          "kind": "upper",
+          "label": "1",
+          "elevation_m": null,
+          "floor_area_m2": null,
+          "population": 14,
+          "notes": "SYNTHETIC demo value; not measured."
+        },
+        {
+          "floor_number": 2,
+          "kind": "upper",
+          "label": "2",
+          "elevation_m": null,
+          "floor_area_m2": null,
+          "population": 6,
+          "notes": "SYNTHETIC demo value; not measured."
+        }
+      ]
+    }
+  ]
+}
