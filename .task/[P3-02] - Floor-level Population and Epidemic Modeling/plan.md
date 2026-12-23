@@ -296,3 +296,15 @@ Không tạo endpoint cho đến khi API patterns và authorization hiện tại
 6. Cleanup is available but opt-in; retain demo data unless the exact run ID is explicitly selected for cleanup.
 
 **Current safety state:** no migration has been applied to Neon, no synthetic rows have been written, no cleanup has been executed, and PR #91 remains unmerged. CI/CD is not a current acceptance gate; backend test and runtime evidence remain separate pending work.
+
+
+### P3-02G review remediation — PR #91 (23/12/2026)
+
+**Changes made after source review:**
+1. Synthetic population snapshots are now persisted as `unverified`. Floor readiness and floor-mode initialization have a narrowly scoped synthetic-fixture path: it accepts those snapshots only when the building has a non-null `synthetic_demo_run_id`, snapshot status remains `unverified`, and snapshot provenance exactly equals `SYNTHETIC:P3-02G:<that-run-id>`. The API reports `readiness_basis: synthetic_demo_fixture`; no database verification status is rewritten and ordinary OSM buildings still require `verified` snapshots.
+2. The backend's two population profiles are explicitly the canonical demo values; `floor-synthetic-demo.json` is a parity manifest. The runner now compares every returned floor population in order, as well as floor count and building total, and fails closed on any mismatch. Idempotent provisioning replay now checks all three floors per building and each version-1 snapshot's population, `unverified` status, and exact run-scoped provenance before returning success.
+3. Cleanup preflight now checks external references through both `simulation_building_states` and `simulation_building_results`, and both floor state/result tables. It also rejects a run-owned floor simulation that contains any non-owned building or floor.
+
+**Still not verified:** no Rust compile, backend test, SQL migration execution, deployed API call, Neon write, or browser acceptance has been performed as part of these source edits. CI/CD remains deferred as requested. These changes are not approval to deploy or run the demo against Neon.
+
+**Safety remains unchanged:** use only the existing Neon `gis-3D/production/neondb`; no new branch/database; no migration applied; no demo rows written; no cleanup executed; PR #91 remains open and unmerged.
