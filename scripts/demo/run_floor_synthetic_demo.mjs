@@ -94,18 +94,24 @@ const initializedBuildings = []
 for (let index = 0; index < fixture.buildings.length; index += 1) {
   const sourceBuilding = fixture.buildings[index]
   const provisionedBuilding = provisioned.buildings[index]
+  const expectedFloorPopulations = sourceBuilding.floors.map((floor) => floor.population)
   if (
     provisionedBuilding.floor_ids?.length !== sourceBuilding.floors.length ||
-    provisionedBuilding.population !== sourceBuilding.population
+    provisionedBuilding.population !== sourceBuilding.population ||
+    JSON.stringify(provisionedBuilding.floor_populations) !== JSON.stringify(expectedFloorPopulations)
   ) {
-    throw new Error(`Provisioned floor/population mismatch for synthetic building ${index + 1}.`)
+    throw new Error(`Provisioned per-floor populations do not match the fixture manifest for synthetic building ${index + 1}.`)
   }
 
   const readiness = await api(
     `/api/v1/buildings/${provisionedBuilding.building_id}/floors/validate-population`,
     { method: 'POST', body: { population: provisionedBuilding.population } },
   )
-  if (!readiness.floor_mode_eligible || readiness.reasons.length > 0) {
+  if (
+    !readiness.floor_mode_eligible ||
+    readiness.reasons.length > 0 ||
+    readiness.readiness_basis !== 'synthetic_demo_fixture'
+  ) {
     throw new Error(`Floor readiness failed for ${provisionedBuilding.building_id}: ${readiness.reasons.join(', ')}`)
   }
 
