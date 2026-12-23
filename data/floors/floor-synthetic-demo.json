@@ -5,7 +5,6 @@
   "captured_at": null,
   "buildings": [
     {
-      "building_id": "5e372bf2-7abd-4ecc-b830-e64101a69f3f",
       "population": 40,
       "floors": [
         {
@@ -38,7 +37,6 @@
       ]
     },
     {
-      "building_id": "00dc8ba2-2348-430a-8236-fece766c857f",
       "population": 30,
       "floors": [
         {
