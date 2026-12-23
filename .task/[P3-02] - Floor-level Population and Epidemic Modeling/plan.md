@@ -238,8 +238,8 @@ Không tạo endpoint cho đến khi API patterns và authorization hiện tại
 ### P3-02G implementation status — PR #91
 
 **Implementation draft (23/12/2026):**
-- Added `scripts/demo/run_floor_synthetic_demo.mjs`: loopback-only API guard; synthetic provenance check; fixture import; version-1 snapshot demo review; exact population readiness validation; deterministic per-floor initial seeds; floor-mode initialization; 30-step SIR run; simulation summary output.
-- Added Cesium schematic floor bands for the currently selected building. Band color is recalculated from the selected time step's `I_f/N_f`; click properties carry `buildingId`, `floorId`, `simulationId`, and `timeStep`.
+- Added `scripts/demo/run_floor_synthetic_demo.mjs`: loopback API + loopback `DATABASE_URL` guards (prevents Neon/remote writes); synthetic provenance check; fixture import; version-1 snapshot demo review; exact population readiness validation; deterministic per-floor initial seeds; floor-mode initialization; 30-step SIR run; simulation summary output.
+- Added Cesium schematic floor bands for the currently selected building. Band color is recalculated from the selected time step's `I_f/N_f`; bands use ordinal stack positions to avoid overlap for mezzanine floor numbers; click properties carry `buildingId`, `floorId`, `simulationId`, and `timeStep`.
 - Added demo-only palette helper/tests and a visible legend: green (0), yellow ((0, 0.05)), orange ([0.05, 0.15)), red ([0.15, 1]), grey (unclassified).
 - Documented the local-only demo runner and synthetic-data limitations in root `README.md` and `data/floors/README.md`.
 
