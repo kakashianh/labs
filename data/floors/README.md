@@ -99,7 +99,7 @@ The protected backend route creates, in one database transaction:
 
 The migration adds a separate synthetic identity type and a run registry. Existing `way`/`relation` rows remain valid and are not rewritten. Provisioning is disabled unless the deployed API has a `P3_02G_PROVISIONING_TOKEN` secret of at least 32 characters. The token must be supplied only to a trusted one-off runner and must never be put in frontend code, browser storage, or a public environment variable.
 
-The runner has no database connection and requires only a deployed HTTPS API URL, a stable run UUID, the synthetic center coordinates, and the provisioning token. Reuse the same run UUID to retry provisioning; reusing it with a different provisioning payload returns HTTP 409. Floor provisioning and building creation commit atomically. The simulation initialization request uses the same run UUID as its idempotency key and skips a simulation run that is already completed.
+The runner has no database connection and requires only a deployed HTTPS API URL, a stable run UUID, the synthetic center coordinates, and the provisioning token. Reuse the same run UUID to retry provisioning; reusing it with a different provisioning payload returns HTTP 409. Region, buildings, floors, and population snapshots commit atomically. The simulation initialization request uses the same run UUID as its idempotency key and skips a simulation run that is already completed.
 
 Example environment for a trusted runner process (do not commit these values):
 
@@ -114,6 +114,6 @@ node scripts/demo/run_floor_synthetic_demo.mjs
 
 The center coordinates only place schematic demo geometry; they are not copied from or linked to real building records. The runner refuses localhost and non-HTTPS endpoints and does not read `DATABASE_URL`.
 
-**Safety:** do not execute the runner until the migration has been deployed to the existing Neon `production` branch and the API deployment has the secret configured. No new Neon branch/database is required. There is no automatic cleanup endpoint yet; do not delete data manually. Each demo run is separately namespaced and must be retained until a separately reviewed, run-scoped cleanup operation is implemented.
+**Safety:** do not execute the runner until the migration has been deployed to the existing Neon `production` branch and the API deployment has the secret configured. No new Neon branch/database is required. An opt-in cleanup endpoint is available at `DELETE /api/v1/internal/p3-02g/synthetic-demo/runs/<run-id>`, protected by the same secret. It deletes only the exact run's floor simulation, snapshots, floors, buildings, run registry, and synthetic region in one transaction. It refuses cleanup if a synthetic floor is referenced by another simulation. Never call cleanup for a run that should be retained.
 
 The deterministic initial infection seed is two persons on the first floor of the first building; all other floors start with zero infected and recovered. The script prints the resulting `simulation_id` for loading in the frontend. These values are fictional teaching data, not measured occupancy, census data, or epidemiological observations.
