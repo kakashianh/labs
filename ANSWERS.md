@@ -895,3 +895,183 @@ Ghi chú sửa nhỏ ngoài phạm vi trực tiếp để check all-targets/clip
 - Testcontainers path của `floor_api` vẫn chưa chạy trực tiếp trên host (Docker-in-Docker); đã chạy cùng test trên PostGIS container qua `FLOOR_TEST_DATABASE_URL`, CI sẽ chạy path Testcontainers.
 - Lỗi `completed_at` có dấu ngoặc kép thừa trong summary run vẫn chưa sửa (ngoài phạm vi P3-02B).
 - Tất cả thay đổi review này vẫn **chưa commit/push**.
+
+---
+
+# P3-02A/P3-02B — Commit/push và đọc task tiếp theo (23/12/2026)
+
+## 1. Commit và push
+
+- Đã stage 20 file cần thiết của P3-02A/P3-02B (gồm 2 migration, code floor, test, OpenAPI, CI, plan, tài liệu P3-02A, `data/floors/`, `ANSWERS.md`, và sửa nhỏ `building_models*` để check all-targets/clippy pass).
+- **Không** đưa vào commit: `.freepi/`, `PROMT.md`, `package-lock.json` (vẫn untracked).
+- Commit: `5e2f2d0 feat(backend): P3-02A/B floor domain and population ingestion` (20 files changed, 5332 insertions, 824 deletions).
+- Push: `6f330eb..5e2f2d0  project/3D-map-medical -> project/3D-map-medical` (remote `origin https://github.com/kakashianh/labs.git`).
+
+## 2. Task tiếp theo trong plan: P3-02C — Floor-level SIR engine
+
+Các ô cần làm (`.task/[P3-02] - Floor-level Population and Epidemic Modeling/plan.md`, mục 6):
+1. Viết specification cho floor-level SIR và mode selection.
+2. Chốt cách khởi tạo S/I/R theo floor; **không tự chia** infected/recovered nếu input không được cung cấp hoặc rule chưa được duyệt.
+3. Implement synchronous time-step update nhất quán với nguyên tắc snapshot đầu bước của engine hiện tại.
+4. Implement aggregate floor states lên building.
+5. Kiểm tra conservation: `S + I + R = N` cho từng floor và building.
+6. Giữ building-level path hiện tại chạy được với building không có floor data.
+7. Xác định và ghi rõ transmission assumptions, đặc biệt inter-floor; **không triển khai coupling chưa được duyệt**.
+
+**Deliverable:** floor SIR engine có invariants, test cases và tài liệu assumptions.
+
+Ràng buộc đã chốt từ P3-02A/P3-02B liên quan P3-02C:
+- Tách endpoint mới `POST /api/v1/simulations/initialize-floor`; giữ nguyên `initialize` building-level.
+- Floor mode chỉ nhận building có tất cả floor, snapshot mới nhất `verified`, tổng floor population khớp population building **chính xác** (> 0); vi phạm → từ chối toàn bộ request, không tự loại trừ/tự cân bằng.
+- Ghi aggregate floor → building vào `simulation_building_results` và state ban đầu vào `simulation_building_states` để API/risk/hotspot hiện tại chạy nguyên; `simulation_runs.simulation_mode = 'floor'`.
+- `simulation_floor_states` phải trỏ snapshot cùng floor và đúng population (đã có composite FK từ migration `20261223000001`).
+- Baseline floor SIR: các floor độc lập (intra-floor homogeneous như building-level), **không coupling giữa các tầng**; mọi coupling liên tầng là P3-02D và cần approval riêng.
+- Reuse ngưỡng `risk-v1` cho floor risk (P3-02E): `I_f/N_f`, `N_f=0` → `unclassified` `zero_population`; building risk từ aggregate `I_b/N_b`.
+- P3-02B chưa làm: specification P3-02C, endpoint `initialize-floor`, engine floor SIR, ghi state/result floor, aggregate building cho floor mode.
+
+---
+
+# P3-02C — Specification floor-level SIR, khởi tạo S/I/R, assumptions và kế hoạch code/test (23/12/2026)
+
+**Trạng thái:** đã viết spec và chốt thiết kế; **chưa viết code/engine/API P3-02C**. Tài liệu chính: `.task/[P3-02] - Floor-level Population and Epidemic Modeling/P3-02C-floor-sir-spec.md`. Plan đã tick 3 ô tài liệu (spec, chốt khởi tạo S/I/R, assumptions inter-floor); 4 ô triển khai/kiểm chứng còn lại ghi kế hoạch cụ thể và chưa tick vì chưa có code/test.
+
+## 1. Mode selection (D1, D2, D7, D11, D12)
+
+- Chọn mode bằng `simulation_runs.simulation_mode`, không trộn mode, không thêm field `mode` vào request.
+- `POST /api/v1/simulations/initialize` hiện tại giữ nguyên 100%, luôn tạo run `building` (DB default).
+- Endpoint mới `POST /api/v1/simulations/initialize-floor` tạo run `floor`; strict all-or-nothing: một building/floor lỗi → 400 và rollback toàn bộ; **không ghi `simulation_building_exclusions`**, không fallback sang building-level.
+- `POST /api/v1/simulations/{id}/run`: đọc mode của run; mode `building` giữ nguyên adjacency + KAN-23; mode `floor` chạy local floor SIR + aggregate, không gọi `build_building_adjacency`. Cùng request/response schema hiện tại; `radius_m` vẫn validate dải hợp lệ nhưng **không có tác dụng** trong floor mode; `excluded_invalid_geometry_count = 0`.
+- `GET summary` đã có `simulation_mode` từ P3-02B; results/aggregate/risk/hotspots hiện tại đọc bảng building aggregate nên chạy nguyên trên floor-mode run.
+- Idempotency giống building-level: cùng `request_id`/payload (và cùng config khi run) → 200 replay, không nhân đôi row; khác payload/config → 409.
+
+## 2. Chốt khởi tạo S/I/R theo floor (D3–D5)
+
+Request `initialize-floor`:
+```json
+{
+  "request_id": "uuid",
+  "buildings": [{
+    "building_id": "uuid",
+    "population": 20,
+    "floors": [
+      {"floor_id": "uuid", "initial_infected": 1.0},
+      {"floor_id": "uuid", "initial_infected": 0.0, "initial_recovered": 0.0}
+    ]
+  }]
+}
+```
+
+- `population` building: bắt buộc, hữu hạn, > 0, **số nguyên**, khớp tuyệt đối tổng floor snapshot (dùng lại logic P3-02B); số lẻ như 20.5 → 400.
+- `floors`: phải khai báo **đúng tập floor hiện có** của building (không thiếu/thừa/trùng/floor building khác); tổng floor toàn request ≤ 1.000.
+- `initial_infected`: bắt buộc từng floor, hữu hạn, ≥ 0; **không có mặc định, không lấy từ building, không tự chia**. Thiếu ở bất kỳ floor nào → 400.
+- `initial_recovered`: tùy chọn từng floor, mặc định `0.0`, hữu hạn, ≥ 0.
+- `initial_s`: không nhận từ client; luôn `population_snapshot - initial_i - initial_r`; yêu cầu `initial_i + initial_r <= population floor`, vi phạm → 400.
+- Population floor lấy từ **latest snapshot `verified`** (mọi floor phải `complete`: có snapshot, tất cả `verified`, tổng khớp building population); error dùng reason P3-02B (`missing_floor_data`, `incomplete_floor_data`, `rejected_floor_data`, `unverified_floor_data`, `floor_population_mismatch`) trong message, không thêm reason_code DB.
+- Ghi một transaction: `simulation_runs` (`simulation_mode='floor'`, `population_source='manual'`, payload chuẩn hóa), `simulation_floor_states` (copy `population` + `population_snapshot_id`), `simulation_building_states` (population = tổng floor, `initial_s/i/r` = tổng floor), không exclusions.
+- Response 201/200 gồm thông tin từng building + từng floor (`floor_id`, `floor_number`, `kind`, `label`, `population`, `population_snapshot_id`, `population_version`, `initial_s/i/r`); sort building theo `building_id`, floor theo `floor_number` rồi `floor_id`.
+- Lỗi: 400 cho JSON/validation/unknown building/floor/snapshot/seed; 409 cho `request_id` payload khác; 500 ẩn chi tiết DB.
+
+## 3. Floor SIR engine và aggregate (D6, D8–D10)
+
+- Baseline **local-only**: mỗi floor chạy SIR đồng nhất, kín, explicit Euler, snapshot đầu bước, clamp flow, tolerance `1e-9 + 1e-9*N`:
+  - `infection_pressure = beta * (I_f / N_f)` (không neighbor term)
+  - `infection = min(beta * S_f * I_f / N_f * dt, S_f)`; `recovery = min(gamma * I_f * dt, I_f)`
+  - `S' = S - infection`; `I' = I + infection - recovery`; `R' = R + recovery`
+- Floor `N_f = 0` inert `S=I=R=0` mọi bước, không chia 0/NaN.
+- Synchronous: mọi floor dùng state đầu bước, chỉ swap sau khi tất cả floor validate xong; output sort deterministic theo `(time_step, building_id, floor_id)`.
+- Aggregate building mỗi bước (kể cả bước 0): `S_b=ΣS_f`, `I_b=ΣI_f`, `R_b=ΣR_f`; `N_b=ΣN_f` phải khớp `simulation_building_states.population`; validate finite/không âm/conservation trước khi ghi.
+- Persistence nhánh floor của `/run`: khóa run `FOR UPDATE`, một transaction ghi `simulation_floor_results` + aggregate `simulation_building_results` + cập nhật `completed`/`simulation_config`/`completed_at`; replay cùng config → 200 counts, khác → 409. Không có migration mới dự kiến; dùng bảng/constraint P3-02B.
+- Giới hạn: `MAX_BUILDINGS=500`, `MAX_FLOORS=1.000`, tổng rows `(floors + buildings) * (steps + 1) <= 250.000`, `steps` 1..100.000, `dt*steps <= 10.000`; validate trước khi chạy/ghi.
+- Response `/run` giữ nguyên: `building_count` = số building, `point_count` = số điểm aggregate building, `time_step_count = steps+1`, `excluded_invalid_geometry_count = 0`.
+
+## 4. Assumptions inter-floor (đã ghi rõ, chưa triển khai coupling)
+
+- **Không lây giữa các floor** trong cùng building: không vertical adjacency, cầu thang, thang máy, ống gió, luồng di chuyển; không dùng `I_f` floor khác.
+- **Không lây giữa các building** trong floor mode: không dùng KAN-23 neighbor pressure, không dựng edge theo `radius_m`/footprint.
+- Không feedback trong cùng bước: aggregate chỉ là tổng sau bước, không đưa ngược vào floor.
+- Cùng `beta/gamma/dt` cho mọi floor; không điều chỉnh theo `floor_area_m2`, `elevation_m`, chiều cao, số tầng, footprint, LOD3 hay `kind`.
+- Không di chuyển dân cư, không nhập ca nhiễm, không birth/death/waning immunity; population cố định suốt run từ snapshot.
+- Hạn chế diễn giải: kết quả floor là SIR nội bộ từng floor, không phải mô hình tiếp xúc thực tế giữa tầng; aggregate building là tổng các đường cong độc lập.
+- **P3-02D mới bàn coupling liên tầng/liên building**, cần spec/tham số/validation/approval riêng; P3-02C không thêm tham số coupling và không sửa engine để nhận pressure ngoài.
+
+## 5. Kế hoạch code và test
+
+Code dự kiến:
+1. `backend/src/simulation/floor_sir.rs` — pure engine (`FloorSirState/Config/Point`, aggregate, limits, special-case N=0, errors) + unit tests.
+2. `backend/src/simulation/mod.rs` — thêm module.
+3. `backend/src/routes/floor_simulation_init.rs` — `POST /api/v1/simulations/initialize-floor`, validation + transaction + response + idempotency.
+4. `backend/src/routes/mod.rs`, `router.rs` — đăng ký route, giữ nguyên `initialize` cũ.
+5. `backend/src/routes/spatial_simulation_run.rs` — rẽ nhánh mode floor, giữ nguyên nhánh building, ghi floor + aggregate building, replay/consistency check.
+6. `backend/openapi/openapi.json` + `routes/openapi.rs` — thêm path/schema `initialize-floor`, mô tả nhánh `/run`, ErrorResponse refs; test OpenAPI.
+7. `backend/tests/floor_simulation_api.rs` + `.github/workflows/ci.yml` — integration test + thêm vào danh sách testcontainers.
+8. Tái dùng `simulation/floor.rs` (readiness, exact population compare) — không đổi semantics P3-02B.
+
+Test dự kiến (chi tiết ở spec mục 9):
+- **Unit:** điểm bước 0..steps, công thức local một bước (khớp `sir.rs` local), hai floor không tương tác, hai building không tương tác, conservation từng floor + aggregate, floor N=0 đứng yên, boundaries (beta=0, gamma=0, không seed, S=0), deterministic/permutation-invariant, validate lỗi/limits, `initial_s = N - I - R`/default/reject seed thiếu hoặc vượt N.
+- **Integration (`floor_simulation_api.rs`, PostGIS 17-3.5):** happy path initialize-floor + DB states/snapshot IDs/sums/no exclusions; idempotent initialize 200/409; reject strict nhiều case (thiếu/thừa/trùng/foreign floor, unverified/rejected/missing snapshot, mismatch 20.5/21, thiếu seed, seed vượt N, limits) và không có row; happy path run ghi `F*(steps+1)` floor rows + `B*(steps+1)` aggregate rows, aggregate = tổng floor, conservation, floor không seed inert; `radius_m` 1 vs 5000 cho cùng kết quả (không coupling); idempotent run 200/409; consistency check state lệch; regression building-level cho building không floor; API results/aggregate hiện tại đọc được aggregate floor-mode.
+- **Lệnh:** `cargo fmt --all -- --check`; `cargo clippy --all-targets --all-features -- -D warnings`; `cargo test --lib`; `cargo test --test floor_simulation_api --test floor_api --test spatial_sir_initialization_api --test spatial_sir_results_api --test spatial_risk_api --test spatial_hotspots_api -- --nocapture` (local dùng `FLOOR_TEST_DATABASE_URL` cho test floor).
+
+## 6. Trạng thái file
+
+- Tạo mới: `.task/[P3-02] - Floor-level Population and Epidemic Modeling/P3-02C-floor-sir-spec.md`.
+- Cập nhật: `plan.md` (tick 3 ô tài liệu P3-02C, ghi kế hoạch cho 4 ô còn lại), `ANSWERS.md` (mục này).
+- **Chưa sửa code/API/OpenAPI/test P3-02C; chưa commit/push** các thay đổi này (chờ user yêu cầu).
+
+---
+
+# P3-02C — Triển khai floor SIR engine, initialize-floor, nhánh floor của /run, OpenAPI và test (23/12/2026)
+
+**Trạng thái:** đã code, test và kiểm chứng; plan đã tick đủ 7/7 ô P3-02C (4 ô code/kiểm chứng tick lần này khi có bằng chứng). Chưa commit/push (chờ user yêu cầu). Không có migration mới; dùng schema P3-02B đã apply trên Neon.
+
+## 1. Code đã thêm/sửa
+
+- `backend/src/simulation/floor_sir.rs` (mới): pure engine `FloorSirState/Config/Point`, `BuildingAggregateRow`, `FloorSirResult`, `FloorSirError`; local-only SIR (không inter-floor/inter-building), explicit Euler snapshot đầu bước, clamp flow, tolerance `1e-9+1e-9*N`, floor `N=0` inert, sort deterministic `(time_step, building_id, floor_id)`, limits `MAX_BUILDINGS=500` (dùng lại từ `spatial_sir`), `MAX_FLOORS=1.000`, `MAX_RESULT_ROWS=250.000` cho `(floors+buildings)*(steps+1)`, `steps` 1..100.000, duration ≤10.000; 8 unit test (có test đối chiếu `sir::simulate`; đã bỏ helper `aggregate_floor_states` không dùng sau review).
+- `backend/src/simulation/mod.rs`: thêm `pub mod floor_sir;`.
+- `backend/src/simulation/floor.rs`: thêm `is_valid_building_population` (hữu hạn, >0, số nguyên ≤2^53) và refactor `building_population_matches_floor_total` dùng helper này; không đổi semantics P3-02B.
+- `backend/src/routes/floor_simulation_init.rs` (mới): `POST /api/v1/simulations/initialize-floor` (strict all-or-nothing), `validate_request_shape` (1..500 building, ≤1.000 floor, UUID building/floor unique, population hữu hạn/nguyên dương, seed hữu hạn/không âm, tổng hữu hạn), `derive_floor_initial_state` (`initial_s = N_f - I - R`, reject `I+R>N_f`, default `initial_recovered=0`), transaction tạo `simulation_runs` mode `floor`/`ON CONFLICT DO NOTHING RETURNING id`, kiểm tra building tồn tại + đúng tập floor hiện có, readiness `evaluate_floor_readiness` (missing/incomplete/unverified/rejected/mismatch), snapshot verified bắt buộc, insert `simulation_floor_states` (copy population + snapshot id) + `simulation_building_states` (tổng floor), replay 200 cùng payload/khác payload 409, response 201/200 sort building_id rồi floor_number/floor_id; 3 unit test (sau review: thêm `deny_unknown_fields`, test field lạ/seed cấp building, building không floor trả `missing_floor_data`).
+- `backend/src/routes/mod.rs`, `backend/src/router.rs`: đăng ký `floor_simulation_init_routes`; route `initialize` cũ giữ nguyên.
+- `backend/src/routes/spatial_simulation_run.rs`: đọc `simulation_mode` của run; nếu `floor` gọi `run_floor_spatial_sir`: validate `radius_m` (finite, >0, ≤5000) nhưng không dùng adjacency/radius; load `simulation_building_states` + floor states join `floors` (thiếu → 409); consistency check: mỗi building có floor state, mỗi floor thuộc building state, population building khớp tuyệt đối tổng floor, initial S/I/R building khớp tổng floor trong tolerance (lệch → 409); `simulate_floor_sir`; khóa run `FOR UPDATE`; replay completed cùng config → 200 counts, khác → 409; một transaction insert `simulation_floor_results` + aggregate `simulation_building_results` (batch 500) + update run completed/`simulation_config`/`completed_at`; response giữ schema (`building_count`=số building, `point_count`=số aggregate point, `time_step_count=steps+1`, `excluded_invalid_geometry_count=0`); map lỗi validation/limit → 400, numerical/persistence → 500 ẩn chi tiết. Nhánh building chỉ thêm bước đọc mode, logic adjacency/KAN-23 giữ nguyên.
+- `backend/openapi/openapi.json`: thêm path `POST /api/v1/simulations/initialize-floor` + schema `InitializeFloorSirRequest`, `FloorBuildingInitialInput`, `FloorInitialInput` (chỉ required `floor_id`,`initial_infected`; `initial_recovered` optional nullable default 0; không có `initial_s`), `InitializedFloorBuilding`, `InitializedFloor`, `InitializeFloorSirResponse`; cập nhật mô tả `/run` cho rẽ nhánh mode floor/local-only/radius không dùng/aggregate building và 409 state inconsistent. `backend/src/routes/openapi.rs`: bổ sung assertion cho path/schema/required/non-`initial_s`/enum floor/mô tả local-only.
+- `backend/tests/floor_simulation_api.rs` (mới): 1 integration test lớn phủ: happy path initialize-floor + DB states/snapshot IDs/population/sort/no exclusions/summary mode floor; replay 200 + conflict 409; happy path run ghi đúng `F*(steps+1)=18` floor rows + `B*(steps+1)=12` building rows, conservation floor/building, aggregate = tổng floor mọi bước, floor/building không seed inert, ground có infection/recovery; results/aggregate/risk-results/hotspots API hiện tại đọc được aggregate floor-mode; run replay 200/conflict 409; `radius_m` 100 vs 5000 cho cùng kết quả building/floor (không coupling); 22 case reject strict (thiếu/thừa/foreign/unknown floor, thiếu seed cấp floor kèm seed cấp building bị từ chối, `I+R>N`, seed âm, mismatch 21, population lẻ 20.5, unverified/rejected/missing snapshot, snapshot mới nhất unverified, building không floor, building không tồn tại, trùng building/floor, buildings rỗng; bổ sung review: missing_floor_data, field `initial_s`, seed cấp building, >500 building, >1000 floor) và xác nhận 0 run row; consistency lệch (xóa floor states của 1 building) → 409 không ghi result; `radius_m=0`/`5000.1` → 400 và vượt row limit (steps 50.001) → 400, run vẫn `initialized`, không ghi result; regression building-level cho building không floor (3 building rows, 0 floor rows, summary mode `building`).
+- `.github/workflows/ci.yml`: thêm `--test floor_simulation_api` vào lệnh testcontainers.
+- `.task/[P3-02] - Floor-level Population and Epidemic Modeling/plan.md`: tick ô #3–#6 với bằng chứng; `P3-02C-floor-sir-spec.md`: cập nhật trạng thái đã triển khai.
+
+## 2. Bằng chứng kiểm chứng
+
+- Docker `rust:1.99.1-slim-bookworm`: `cargo fmt --all -- --check` exit 0; `cargo clippy --all-targets --all-features -- -D warnings` exit 0 (đã sửa 1 lỗi `type_complexity` bằng alias `BuildingAggregateRow`); `cargo test --lib` **102 passed, 0 failed** (tăng 10 test mới: 8 `floor_sir` + 2 `floor_simulation_init`).
+- Integration trên PostGIS 17-3.5 tạm (container `labs-floor-pg`, DB riêng, `FLOOR_TEST_DATABASE_URL`): `cargo test --test floor_simulation_api` **1 passed** (chạy lại sau thay đổi alias/format vẫn pass); `cargo test --test floor_api` **1 passed** (regression P3-02B). Đã xóa container tạm.
+- Docker live: rebuild + restart `labs-backend-1` (migrations applied, server listen 0.0.0.0:8000). Gọi live `POST /api/v1/simulations/initialize-floor` với building chưa có floor data + floor id không thuộc building → **400** `floor ... does not belong to building ...` (không tạo run/state); `GET` run building cũ `5a637a2b-...` trả `simulation_mode: building`, `status: completed`, `result_point_count: 1230`.
+- **Không chạy được local:** `cargo test --test spatial_sir_initialization_api` thất bại vì test cũ tự spawn Testcontainers bên trong container Docker (Docker-in-Docker không khả dụng), không phải lỗi do thay đổi P3-02C; nhánh building vẫn được kiểm chứng qua regression building-level trong `floor_simulation_api`, `floor_api`, unit test lib và live summary.
+- OpenAPI: JSON hợp lệ, 22 paths, 64 schemas, tất cả `$ref` resolve (không thiếu ref).
+
+## 3. Ghi chú sai khác/giới hạn
+
+- Không có migration mới; không thêm API đọc floor results (để P3-02E); không triển khai coupling liên tầng/liên building (D6, P3-02D).
+- `initialize-floor` reject toàn bộ với 400 khi bất kỳ building/floor lỗi; không ghi `simulation_building_exclusions`. State floor/building luôn được ghi trong một transaction.
+- `/run` floor mode trả 409 khi state floor/building thiếu hoặc không khớp; giới hạn tài nguyên/`radius_m` không hợp lệ trả 400; lỗi numerical/persistence trả 500 ẩn chi tiết.
+- File chưa commit: code/test/OpenAPI/CI P3-02C + tài liệu spec/plan/ANSWERS; các file rác `.freepi/`, `PROMT.md`, `package-lock.json` vẫn để ngoài commit.
+
+---
+
+# P3-02C — Review lại toàn bộ thay đổi (23/12/2026)
+
+## 1. Phát hiện và sửa
+
+1. **Field lạ bị bỏ qua:** `initialize-floor` trước đây dùng serde mặc định nên client gửi `initial_s` ở floor hoặc seed cấp building vẫn được chấp nhận (field bị bỏ qua), trái strict spec. Đã thêm `#[serde(deny_unknown_fields)]` cho `InitializeFloorSirRequest`, `FloorBuildingInitialInput`, `FloorInitialInput`; field lạ trả 400 `invalid JSON request body`.
+2. **Building không có floor trả sai reason:** trước đây nếu request khai báo floor cho building không có floor thì báo `floor ... does not belong to building ...`, không có `missing_floor_data` như spec. Đã thêm kiểm tra `rows.is_empty()` trước membership → 400 `building ... is not eligible for floor mode: missing_floor_data`.
+3. **Floor N=0 chưa inert tuyệt đối ở bước 0:** validation cũ chỉ kiểm tra conservation trong tolerance nên state ban đầu `N=0, S=1e-10` vẫn qua và bước 0 không phải `(0,0,0)`. Đã bắt buộc `N=0` phải đúng `S=I=R=0` (lệch → `PopulationMismatch`); đồng thời tách lỗi tổng state không hữu hạn → `NumericalInstability` khỏi lỗi conservation mismatch trong `validate`.
+4. **Dead code/simplify:** bỏ `aggregate_floor_states` + `BuildingAggregateRow` + import `HashMap` không dùng (comment cũ ghi initializer dùng nhưng thực tế không dùng); gọn `floor_totals` trong nhánh floor của `/run` bỏ biến đếm thừa.
+5. **OpenAPI:** schema request `FloorBuildingInitialInput.population` đổi thành `integer` min 1 max 2^53; thêm `additionalProperties: false` cho 3 request schema mới; response 200 của `/run` bổ sung schema `RunSpatialSirResponse`.
+6. **Test bổ sung:** unit test đối chiếu engine floor với `sir::simulate` cùng input; test `deny_unknown_fields` (initial_s, seed cấp building); test >500 building; integration test thêm reject cases (`missing_floor_data`, `initial_s`, seed cấp building, >500 building, >1000 floor), `radius_m=5000.1`, consistency xóa floor state của một building, và gọi `risk-results` + `hotspots` trên run floor-mode.
+7. **Tài liệu:** cập nhật spec (§3.2 từ chối field lạ, §4 N=0 đúng 0, §8 đã thực hiện), plan evidence, mục báo cáo này.
+
+## 2. Bằng chứng kiểm chứng sau review
+
+- Docker `rust:1.99.1-slim-bookworm`: `cargo fmt --all -- --check` exit 0; `cargo clippy --all-targets --all-features -- -D warnings` exit 0; `cargo test --lib` **103 passed, 0 failed** (tăng 1 test request JSON; floor_sir vẫn 8 test).
+- Integration trên PostGIS 17-3.5 tạm (`FLOOR_TEST_DATABASE_URL`): `cargo test --test floor_simulation_api` **1 passed** (phủ cả risk-results/hotspots, 22 case reject strict và consistency một building). Đã xóa container tạm.
+- Rebuild + restart `labs-backend-1` (migrations applied, server listen 0.0.0.0:8000). Smoke live `POST /api/v1/simulations/initialize-floor`: building `5e372bf2-...` (không có floor) với floor lạ → **400** `... missing_floor_data`; thêm `initial_s` → **400** `invalid JSON request body`; không tạo run/state.
+- Không chạy lại `spatial_sir_initialization_api` local vì Testcontainers-in-Docker không khả dụng (giới hạn môi trường, không phải lỗi P3-02C); nhánh building đã được phủ bởi regression building-level trong `floor_simulation_api` và lib tests; `floor_api` không đổi từ lần chạy pass trước review.
+
+## 3. Ghi chú
+
+- Chưa commit/push; các file rác `.freepi/`, `PROMT.md`, `package-lock.json` vẫn ngoài commit.

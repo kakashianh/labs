@@ -50,6 +50,41 @@ mod tests {
         }));
         assert!(spec["paths"]["/api/v1/simulations/sir"]["post"].is_object());
         assert!(spec["paths"]["/api/v1/simulations/initialize"]["post"].is_object());
+        let initialize_floor = &spec["paths"]["/api/v1/simulations/initialize-floor"]["post"];
+        assert!(initialize_floor.is_object());
+        assert!(spec["components"]["schemas"]["InitializeFloorSirRequest"].is_object());
+        assert!(spec["components"]["schemas"]["InitializeFloorSirResponse"].is_object());
+        assert!(spec["components"]["schemas"]["InitializedFloorBuilding"].is_object());
+        assert!(spec["components"]["schemas"]["InitializedFloor"].is_object());
+        assert_eq!(
+            spec["components"]["schemas"]["FloorInitialInput"]["required"],
+            serde_json::json!(["floor_id", "initial_infected"])
+        );
+        assert_eq!(
+            spec["components"]["schemas"]["InitializeFloorSirRequest"]["additionalProperties"],
+            false
+        );
+        assert_eq!(
+            spec["components"]["schemas"]["FloorBuildingInitialInput"]["properties"]["population"]
+                ["type"],
+            "integer"
+        );
+        assert!(
+            spec["components"]["schemas"]["FloorInitialInput"]["properties"]
+                .get("initial_s")
+                .is_none()
+        );
+        assert_eq!(
+            spec["components"]["schemas"]["InitializeFloorSirResponse"]["properties"]
+                ["simulation_mode"]["enum"],
+            serde_json::json!(["floor"])
+        );
+        assert!(
+            spec["paths"]["/api/v1/simulations/{simulation_id}/run"]["post"]["description"]
+                .as_str()
+                .unwrap()
+                .contains("local-only")
+        );
         assert!(spec["paths"]["/api/v1/simulations/{simulation_id}/results"]["get"].is_object());
         assert!(spec["paths"]["/api/v1/simulations/{simulation_id}/aggregate"]["get"].is_object());
         assert!(spec["components"]["schemas"]["SpatialResultsResponse"].is_object());

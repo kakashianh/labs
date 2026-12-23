@@ -563,8 +563,8 @@
     "/api/v1/simulations/{simulation_id}/run": {
       "post": {
         "operationId": "runSpatialSirSimulation",
-        "summary": "Run and persist building-level SIR simulation",
-        "description": "Executes synchronous Euler updates for every eligible building using the KAN-23 local and distance-weighted neighbor infection pressure. Results are persisted atomically for time_step 0 through steps. Population is manually supplied during initialization. Same configuration retries are idempotent.",
+        "summary": "Run and persist spatial SIR simulation according to simulation_mode",
+        "description": "Executes synchronous Euler updates and persists time_step 0 through steps atomically. For simulation_mode='building', uses the KAN-23 local and distance-weighted neighbor infection pressure over eligible buildings. For simulation_mode='floor', each floor runs a local-only SIR (no inter-floor or inter-building coupling; radius_m is validated but unused and excluded_invalid_geometry_count is 0), floor results are written to simulation_floor_results, and sums of floor states are written as building aggregates to simulation_building_results for the existing results/risk/hotspot APIs. Population is manually supplied during initialization. Same configuration retries are idempotent.",
         "parameters": [
           {
             "name": "simulation_id",
@@ -589,10 +589,17 @@
         },
         "responses": {
           "200": {
-            "description": "Idempotent replay of an already completed run."
+            "description": "Idempotent replay of an already completed run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunSpatialSirResponse"
+                }
+              }
+            }
           },
           "201": {
-            "description": "Simulation completed and all building/time-step results persisted.",
+            "description": "Simulation completed and all floor results (floor mode) plus building aggregate/time-step results persisted.",
             "content": {
               "application/json": {
                 "schema": {
@@ -615,7 +622,7 @@
             "description": "Simulation run not found."
           },
           "409": {
-            "description": "Run already completed with a different configuration or is not executable."
+            "description": "Run already completed with a different configuration, is not executable, or floor-mode state is inconsistent."
           },
           "500": {
             "description": "Numerical or persistence failure; no partial result set is marked completed."
@@ -1667,6 +1674,75 @@
           },
           "500": {
             "description": "Unexpected database error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/simulations/initialize-floor": {
+      "post": {
+        "operationId": "initializeFloorSirSimulation",
+        "summary": "Initialize a strict floor-mode SIR run",
+        "description": "P3-02C: creates a simulation_run with simulation_mode='floor'. Every building must declare exactly all of its floors, supply a positive whole building population equal to the exact sum of verified latest floor snapshots, and give an explicit initial_infected per floor (initial_recovered is optional, default 0). initial_s is always derived as floor population - initial_infected - initial_recovered; the server never splits building seeds across floors. Any incomplete/unverified/rejected/mismatched data or missing seed rejects the whole request with 400 and writes no run/state rows. No building exclusions are written. Retries with the same request_id and payload return 200 with the existing run.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InitializeFloorSirRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Idempotent replay of an existing floor-mode run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InitializeFloorSirResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Floor-mode simulation run initialized with aggregate building states.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InitializeFloorSirResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, unknown building/floor, incomplete/unverified data, population mismatch, or invalid floor seeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "request_id was previously used with a different payload or simulation mode.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected persistence error.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3668,6 +3744,225 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/FloorImportResult"
+          }
+        }
+      },
+      "InitializeFloorSirRequest": {
+        "type": "object",
+        "required": [
+          "request_id",
+          "buildings"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "buildings": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "items": {
+              "$ref": "#/components/schemas/FloorBuildingInitialInput"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "FloorBuildingInitialInput": {
+        "type": "object",
+        "required": [
+          "building_id",
+          "population",
+          "floors"
+        ],
+        "properties": {
+          "building_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "population": {
+            "type": "integer",
+            "description": "Positive whole number equal to the exact sum of all floor snapshot populations.",
+            "minimum": 1,
+            "maximum": 9007199254740992
+          },
+          "floors": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Must declare exactly every floor currently stored for this building.",
+            "items": {
+              "$ref": "#/components/schemas/FloorInitialInput"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "FloorInitialInput": {
+        "type": "object",
+        "required": [
+          "floor_id",
+          "initial_infected"
+        ],
+        "properties": {
+          "floor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "initial_infected": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Required explicit seed for this floor; never derived from building input."
+          },
+          "initial_recovered": {
+            "type": "number",
+            "minimum": 0,
+            "nullable": true,
+            "default": 0,
+            "description": "Optional recovered seed; omitted or null means 0. initial_s is derived as floor population - initial_infected - initial_recovered."
+          }
+        },
+        "additionalProperties": false
+      },
+      "InitializedFloor": {
+        "type": "object",
+        "required": [
+          "floor_id",
+          "floor_number",
+          "kind",
+          "label",
+          "population",
+          "population_snapshot_id",
+          "population_version",
+          "initial_s",
+          "initial_i",
+          "initial_r"
+        ],
+        "properties": {
+          "floor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "floor_number": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "basement",
+              "ground",
+              "upper",
+              "mezzanine"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "population": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "population_snapshot_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "population_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "initial_s": {
+            "type": "number",
+            "minimum": 0
+          },
+          "initial_i": {
+            "type": "number",
+            "minimum": 0
+          },
+          "initial_r": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      },
+      "InitializedFloorBuilding": {
+        "type": "object",
+        "required": [
+          "building_id",
+          "population",
+          "initial_s",
+          "initial_i",
+          "initial_r",
+          "floors"
+        ],
+        "properties": {
+          "building_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "population": {
+            "type": "number"
+          },
+          "initial_s": {
+            "type": "number",
+            "minimum": 0
+          },
+          "initial_i": {
+            "type": "number",
+            "minimum": 0
+          },
+          "initial_r": {
+            "type": "number",
+            "minimum": 0
+          },
+          "floors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InitializedFloor"
+            }
+          }
+        }
+      },
+      "InitializeFloorSirResponse": {
+        "type": "object",
+        "required": [
+          "simulation_id",
+          "status",
+          "simulation_mode",
+          "population_source",
+          "idempotent_replay",
+          "buildings"
+        ],
+        "properties": {
+          "simulation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "initialized"
+            ]
+          },
+          "simulation_mode": {
+            "type": "string",
+            "enum": [
+              "floor"
+            ]
+          },
+          "population_source": {
+            "type": "string",
+            "enum": [
+              "manual"
+            ]
+          },
+          "idempotent_replay": {
+            "type": "boolean"
+          },
+          "buildings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InitializedFloorBuilding"
+            }
           }
         }
       }

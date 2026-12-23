@@ -211,20 +211,24 @@ pub fn validate_floor_population(population: i64) -> Result<i32, FloorError> {
     Ok(population as i32)
 }
 
+/// Building population must be a positive whole number within f64's exact
+/// integer range. Fractions and non-finite values are invalid.
+pub fn is_valid_building_population(building_population: f64) -> bool {
+    const MAX_EXACT_F64_INTEGER: f64 = 9_007_199_254_740_992.0;
+    building_population.is_finite()
+        && building_population > 0.0
+        && building_population.fract() == 0.0
+        && building_population <= MAX_EXACT_F64_INTEGER
+}
+
 /// Building population must be a positive whole number that matches the floor
 /// total exactly. Fractions and values beyond f64's exact integer range fail.
 pub fn building_population_matches_floor_total(
     floor_population_total: i64,
     building_population: f64,
 ) -> bool {
-    const MAX_EXACT_F64_INTEGER: f64 = 9_007_199_254_740_992.0;
-    if !building_population.is_finite() || building_population <= 0.0 {
-        return false;
-    }
-    if building_population.fract() != 0.0 || building_population > MAX_EXACT_F64_INTEGER {
-        return false;
-    }
-    building_population as i64 == floor_population_total
+    is_valid_building_population(building_population)
+        && building_population as i64 == floor_population_total
 }
 
 /// Accept only explicit review decisions for a snapshot.
