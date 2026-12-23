@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import * as Cesium from 'cesium'
 import 'cesium/Build/Cesium/Widgets/widgets.css'
+import { fetchAllModelAssets } from '../../services/building-models'
+import { lod3ModelMatrix } from '../../services/lod3-transform'
 import BuildingInfoPanel from './BuildingInfoPanel'
 import { fetchBuildingDetail, fetchAllBuildings, fetchRegions } from '../../services/gis-api'
 import { buildingsToFeatureCollection, isSelectedEntityRemoved } from '../../services/gis-data'
@@ -13,6 +15,35 @@ type LoadState = 'loading' | 'ready' | 'empty' | 'error'
 const DEFAULT_BUILDING_FILL = Cesium.Color.CORNFLOWERBLUE.withAlpha(0.35)
 const SELECTED_BUILDING_FILL = Cesium.Color.ORANGE.withAlpha(0.75)
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+// P3-01D: tô màu risk/SIR lên LOD3 model ở lớp hiển thị (không sửa GLB gốc).
+// tint = null → trả model về màu gốc. Model không có outline nên hotspot dùng
+// tint vàng nhạt thay cho viền vàng của polygon.
+const LOD3_TINT_BLEND = 0.65
+const LOD3_HOTSPOT_TINT = Cesium.Color.fromCssColorString('#fde047')
+
+function applyLod3ModelStyle(
+  model: Cesium.Model,
+  tint: Cesium.Color | null,
+  hotspotHighlighted: boolean,
+): void {
+  if (model.isDestroyed()) return
+  if (tint) {
+    model.color = tint.withAlpha(1)
+    model.colorBlendMode = Cesium.ColorBlendMode.MIX
+    model.colorBlendAmount = LOD3_TINT_BLEND
+    return
+  }
+  if (hotspotHighlighted) {
+    model.color = LOD3_HOTSPOT_TINT
+    model.colorBlendMode = Cesium.ColorBlendMode.MIX
+    model.colorBlendAmount = 0.3
+    return
+  }
+  model.color = Cesium.Color.WHITE
+  model.colorBlendMode = Cesium.ColorBlendMode.HIGHLIGHT
+  model.colorBlendAmount = 1
+}
 
 const BASEMAP_URL =
   'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
@@ -40,6 +71,11 @@ export default function CesiumViewer() {
   const [simulationSelectedBuildingIds, setSimulationSelectedBuildingIds] = useState<string[]>([])
   const viewerRef = useRef<Cesium.Viewer | null>(null)
   const buildingDataSourceRef = useRef<Cesium.GeoJsonDataSource | null>(null)
+  // P3-01D: LOD3 model primitives và trạng thái tải asset (fallback = giữ footprint).
+  const lodModelsRef = useRef<Cesium.Model[]>([])
+  const [lodModelCount, setLodModelCount] = useState(0)
+  const [lodModelLoading, setLodModelLoading] = useState(false)
+  const [lodModelError, setLodModelError] = useState<string | null>(null)
   const hotspotDataSourceRef = useRef<Cesium.GeoJsonDataSource | null>(null)
   const hotspotLoadVersionRef = useRef(0)
   const clearSelectionRef = useRef<(() => void) | null>(null)
@@ -127,6 +163,10 @@ export default function CesiumViewer() {
     }
 
     viewerRef.current = viewer
+    // Dev-only hook cho kiểm chứng tự động (không có ở production build).
+    if (import.meta.env?.DEV) {
+      ;(window as unknown as { __cesiumViewer?: Cesium.Viewer }).__cesiumViewer = viewer
+    }
     viewer.scene.globe.show = true
     viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString('#dbeafe')
     viewer.scene.backgroundColor = Cesium.Color.fromCssColorString('#0b1220')
@@ -272,6 +312,29 @@ export default function CesiumViewer() {
           const entity =
             picked?.id instanceof Cesium.Entity ? (picked.id as Cesium.Entity) : undefined
 
+          // P3-01D: click vào LOD3 model → picked.primitive là Cesium.Model với
+          // id = building id (string, không phải Entity). Xử lý trước nhánh
+          // "empty space" vì model không có entity đi kèm.
+          const primitive = (picked as { primitive?: unknown } | undefined)?.primitive
+          if (!entity && primitive instanceof Cesium.Model) {
+            const modelBuildingId = typeof primitive.id === 'string' ? primitive.id : null
+            if (modelBuildingId && UUID_PATTERN.test(modelBuildingId)) {
+              if (selectionModeRef.current) {
+                const current = new Set(simulationSelectionRef.current)
+                if (current.has(modelBuildingId)) current.delete(modelBuildingId)
+                else current.add(modelBuildingId)
+                const next = [...current].sort()
+                simulationSelectionRef.current = next
+                setSimulationSelectedBuildingIds(next)
+                return
+              }
+              selectedBuildingIdRef.current = modelBuildingId
+              setSelectedBuildingId(modelBuildingId)
+              return
+            }
+            return
+          }
+
           // Empty globe/map space clears the active selection. A non-building
           // entity is ignored so it cannot accidentally replace the panel state.
           if (!entity) {
@@ -313,6 +376,7 @@ export default function CesiumViewer() {
         }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
 
         setLoadState('ready')
+        void loadLod3Models()
         void viewer.flyTo(dataSource).catch(() => {
           // A camera flight failure should not hide successfully loaded features.
         })
@@ -322,6 +386,79 @@ export default function CesiumViewer() {
         setErrorMessage(
           error instanceof Error ? error.message : 'Không thể tải dữ liệu GIS từ Backend.',
         )
+      }
+    }
+
+    // P3-01D: nạp LOD3 model asset (metadata từ /api/v1/models + GLB tĩnh).
+    // Lớp độc lập với footprint: lỗi model không ảnh hưởng dữ liệu 2D.
+    // Fallback theo từng asset: asset lỗi bị bỏ qua (giữ footprint của building
+    // đó), gom warning, các asset còn lại vẫn tiếp tục tải.
+    async function loadLod3Models() {
+      setLodModelLoading(true)
+      try {
+        const assets = await fetchAllModelAssets(controller.signal)
+        if (controller.signal.aborted || viewer.isDestroyed()) return
+        let loaded = 0
+        const failed: string[] = []
+        for (const asset of assets) {
+          if (controller.signal.aborted || viewer.isDestroyed()) return
+          if (asset.format !== 'glb') continue
+          const anchor = asset.model_transform?.anchor
+          if (!anchor) {
+            failed.push(`${asset.asset_uri}: thiếu model_transform.anchor`)
+            continue
+          }
+          try {
+            // P3-01E: phép toán dựng modelMatrix nằm ở module thuần
+            // services/lod3-transform.ts (có test node). GLB giữ toạ độ tuyệt đối
+            // EPSG:25832; ENU tại anchor + Q⁻¹ + dời về gốc (hạ nền về ellipsoid 0
+            // cho globe phẳng demo) cho ra ECEF đúng anchor WGS84.
+            const modelMatrix = Cesium.Matrix4.fromColumnMajorArray(lod3ModelMatrix(anchor))
+
+            const model = await Cesium.Model.fromGltfAsync({
+              url: asset.asset_uri,
+              modelMatrix,
+              id: asset.building_id,
+              show: true,
+            })
+            if (controller.signal.aborted || viewer.isDestroyed()) {
+              model.destroy()
+              return
+            }
+            viewer.scene.primitives.add(model)
+            lodModelsRef.current.push(model)
+            loaded += 1
+
+            // Ẩn polygon của building có model để tránh z-fighting; picking đi
+            // qua model (model.id = building id).
+            const dataSource = buildingDataSourceRef.current
+            const hidden = dataSource?.entities.values.find(
+              (entity) =>
+                entity.properties?.buildingId?.getValue(Cesium.JulianDate.now()) === asset.building_id,
+            )
+            if (hidden?.polygon) hidden.polygon.show = new Cesium.ConstantProperty(false)
+          } catch (error) {
+            const reason = error instanceof Error ? error.message : String(error)
+            failed.push(`${asset.asset_uri}: ${reason}`)
+          }
+        }
+        if (controller.signal.aborted || viewer.isDestroyed()) return
+        setLodModelCount(loaded)
+        if (failed.length > 0) {
+          setLodModelError(
+            (previous) =>
+              previous ?? `Không tải được ${failed.length} asset LOD3 — ${failed.join('; ')}.`,
+          )
+        }
+      } catch (error) {
+        if (controller.signal.aborted) return
+        // Fallback: footprint 2D vẫn hiển thị, chỉ báo warning.
+        setLodModelError(
+          (previous) =>
+            previous ?? (error instanceof Error ? error.message : 'Không tải được model LOD3.'),
+        )
+      } finally {
+        if (!controller.signal.aborted) setLodModelLoading(false)
       }
     }
 
@@ -335,6 +472,13 @@ export default function CesiumViewer() {
       viewer.scene.canvas.removeEventListener('webglcontextrestored', handleWebglContextRestored)
       cleanupDataSourceListeners?.()
       clearSelectionRef.current = null
+      // P3-01D: giải phóng model primitives trước khi huỷ viewer.
+      for (const model of lodModelsRef.current) {
+        if (!model.isDestroyed()) model.destroy()
+      }
+      lodModelsRef.current = []
+      setLodModelCount(0)
+      setLodModelLoading(false)
       buildingDataSourceRef.current = null
       hotspotDataSourceRef.current = null
       viewerRef.current = null
@@ -359,29 +503,35 @@ export default function CesiumViewer() {
     )
     const highlightedIds = new Set(selectedHotspot?.building_ids ?? [])
 
+    const riskFillFor = (
+      item: SpatialSimulationFrame['buildings'][number] | undefined,
+    ): Cesium.Color | null => {
+      if (!spatialFrame || !buildingLayerVisible) return null
+      const riskLevel = item ? getBuildingDisplayRisk(item) : 'unclassified'
+      if (!item || riskLevel === 'unclassified') {
+        return Cesium.Color.fromCssColorString('#94a3b8').withAlpha(0.55)
+      }
+      if (spatialMetric === 'risk_level') {
+        switch (riskLevel) {
+          case 'low': return Cesium.Color.fromCssColorString('#22c55e').withAlpha(0.72)
+          case 'medium': return Cesium.Color.fromCssColorString('#f59e0b').withAlpha(0.78)
+          case 'high': return Cesium.Color.fromCssColorString('#ef4444').withAlpha(0.82)
+          default: return Cesium.Color.fromCssColorString('#94a3b8').withAlpha(0.55)
+        }
+      }
+      if (item.risk.infection_ratio !== null) {
+        const ratio = Math.max(0, Math.min(1, item.risk.infection_ratio))
+        return Cesium.Color.fromHsl(0.62 * (1 - ratio), 0.82, 0.5, 0.78)
+      }
+      return null
+    }
+
     for (const entity of dataSource.entities.values) {
       if (!entity.polygon) continue
       const propertyId = entity.properties?.buildingId?.getValue(Cesium.JulianDate.now())
       const buildingId = typeof propertyId === 'string' ? propertyId : entity.id
       const item = byBuildingId.get(buildingId)
-      let fill = DEFAULT_BUILDING_FILL
-
-      if (spatialFrame && buildingLayerVisible) {
-        const riskLevel = item ? getBuildingDisplayRisk(item) : 'unclassified'
-        if (!item || riskLevel === 'unclassified') {
-          fill = Cesium.Color.fromCssColorString('#94a3b8').withAlpha(0.55)
-        } else if (spatialMetric === 'risk_level') {
-          switch (riskLevel) {
-            case 'low': fill = Cesium.Color.fromCssColorString('#22c55e').withAlpha(0.72); break
-            case 'medium': fill = Cesium.Color.fromCssColorString('#f59e0b').withAlpha(0.78); break
-            case 'high': fill = Cesium.Color.fromCssColorString('#ef4444').withAlpha(0.82); break
-            default: fill = Cesium.Color.fromCssColorString('#94a3b8').withAlpha(0.55)
-          }
-        } else if (item.risk.infection_ratio !== null) {
-          const ratio = Math.max(0, Math.min(1, item.risk.infection_ratio))
-          fill = Cesium.Color.fromHsl(0.62 * (1 - ratio), 0.82, 0.5, 0.78)
-        }
-      }
+      let fill = riskFillFor(item) ?? DEFAULT_BUILDING_FILL
 
       if (launchSelectedIds.has(buildingId)) fill = Cesium.Color.fromCssColorString('#a78bfa').withAlpha(0.82)
       if (buildingId === selectedBuildingId) fill = SELECTED_BUILDING_FILL
@@ -389,7 +539,20 @@ export default function CesiumViewer() {
       entity.polygon.outline = new Cesium.ConstantProperty(highlightedIds.has(buildingId) || launchSelectedIds.has(buildingId))
       entity.polygon.outlineColor = new Cesium.ConstantProperty(launchSelectedIds.has(buildingId) ? Cesium.Color.VIOLET : Cesium.Color.YELLOW)
     }
-  }, [spatialFrame, spatialMetric, buildingLayerVisible, selectedHotspotId, selectedBuildingId, simulationSelectedBuildingIds, loadState])
+
+    // P3-01D: áp cùng logic màu (risk/SIR, launch-selected, đang chọn, hotspot)
+    // lên LOD3 model. Model nạp xong sau effect này sẽ được tô nhờ dep
+    // lodModelCount.
+    for (const model of lodModelsRef.current) {
+      const buildingId = typeof model.id === 'string' ? model.id : null
+      if (!buildingId) continue
+      const item = byBuildingId.get(buildingId)
+      let tint = riskFillFor(item)
+      if (launchSelectedIds.has(buildingId)) tint = Cesium.Color.fromCssColorString('#a78bfa')
+      if (buildingId === selectedBuildingId) tint = SELECTED_BUILDING_FILL
+      applyLod3ModelStyle(model, tint, highlightedIds.has(buildingId))
+    }
+  }, [spatialFrame, spatialMetric, buildingLayerVisible, selectedHotspotId, selectedBuildingId, simulationSelectedBuildingIds, loadState, lodModelCount])
 
   useEffect(() => {
     const viewer = viewerRef.current
@@ -475,7 +638,10 @@ export default function CesiumViewer() {
           <>
             <p>
               {regionCount} khu vực · {buildingCount - skippedCount} công trình hiển thị
+              {lodModelCount > 0 ? ` · ${lodModelCount} model LOD3` : ''}
+              {lodModelLoading ? ' · đang tải model LOD3…' : ''}
             </p>
+            {lodModelError && <p className="map-status-warning">LOD3: {lodModelError}</p>}
             {basemapWarning && <p className="map-status-warning">{basemapWarning}</p>}
             {skippedCount > 0 && (
               <p className="map-status-warning">

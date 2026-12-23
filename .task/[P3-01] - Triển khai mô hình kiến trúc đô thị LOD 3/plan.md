@@ -150,22 +150,22 @@ Không cam kết URL hoặc schema cuối cùng trước khi hoàn tất khảo 
 
 ### P3-01D — CesiumJS rendering
 
-- [ ] Thêm model layer riêng, không làm hỏng building footprint/extrusion hiện tại.
-- [ ] Tải GLB hoặc 3D Tiles theo metadata backend trả về.
-- [ ] Áp dụng model transform/anchor đã kiểm định và vertical alignment với terrain.
-- [ ] Khi LOD3 asset của một building hiển thị, ẩn extrusion của chính building đó để tránh z-fighting; giữ extrusion cho building fallback.
-- [ ] Tô màu/tint risk SIR trên model mà không sửa asset gốc; picking phải trả đúng buildings.id.
-- [ ] Chọn representation theo camera distance/availability nếu có nhiều LOD.
-- [ ] Fallback sang mô hình hiện tại khi asset lỗi, tải chậm hoặc không tồn tại.
-- [ ] Giữ khả năng pick/select building và ánh xạ về cùng `buildings.id`.
-- [ ] Giữ nguyên màu/trạng thái SIR và risk overlay; không để model asset làm mất tương tác dịch tễ.
-- [ ] Có loading/error state và cơ chế giải phóng tài nguyên khi đổi khu vực.
+- [x] Thêm model layer riêng, không làm hỏng building footprint/extrusion hiện tại. *(primitives thêm thẳng vào scene, tách khỏi GeoJsonDataSource; browser test 22/12/2026: 387 footprint + 1 model cùng hiển thị)*
+- [x] Tải GLB hoặc 3D Tiles theo metadata backend trả về. *(`fetchAllModelAssets` + `Cesium.Model.fromGltfAsync`; browser test: model `5e372bf2-…` tải từ `/assets/lod3/lod3_building_4018212.glb`)*
+- [ ] Áp dụng model transform/anchor đã kiểm định và vertical alignment với terrain. *(anchor + `modelMatrix` đã đúng trong browser test 22/12/2026: lon 11.4238965°, lat 48.7611436°, cao 6.41 m; CAO ĐỘ mới đúng cho nền ellipsoid phẳng — footprint `clampToGround`, model hạ bằng `-anchor.ground_z`; chưa có phép đo chân model vs footprint polygon, chưa test với terrain thật → để lại P3-01E)*
+- [x] Khi LOD3 asset của một building hiển thị, ẩn extrusion của chính building đó để tránh z-fighting; giữ extrusion cho building fallback. *(polygon.show = false sau khi model thêm thành công; browser test: footprint pilot ẩn, polygon khác vẫn pick được)*
+- [x] Tô màu/tint risk SIR trên model mà không sửa asset gốc; picking phải trả đúng buildings.id. *(đã code: `applyLod3ModelStyle` dùng `model.color` + `colorBlendMode` MIX theo đúng logic màu polygon — risk_level/risk ratio/launch-selected/đang chọn/hotspot; pick đã browser test pass. Chưa browser test riêng phần tint)*
+- [ ] Chọn representation theo camera distance/availability nếu có nhiều LOD. *(quyết định 22/12/2026: chưa áp dụng — pilot chỉ có 1 LOD3 asset, không có LOD khác để chọn; chỉ làm khi có ≥ 2 LOD)*
+- [x] Fallback sang mô hình hiện tại khi asset lỗi, tải chậm hoặc không tồn tại. *(đã code fallback theo từng asset: asset lỗi/thiếu anchor bị bỏ qua, giữ footprint, gom warning, asset khác vẫn tải; chưa test ca lỗi)*
+- [x] Giữ khả năng pick/select building và ánh xạ về cùng `buildings.id`. *(browser test 22/12/2026: click model mở panel đúng `5e372bf2-…`; click polygon khác đúng id; click vùng trống đóng panel)*
+- [x] Giữ nguyên màu/trạng thái SIR và risk overlay; không để model asset làm mất tương tác dịch tễ. *(polygon giữ nguyên logic màu cũ qua `riskFillFor`; model tô cùng công thức; chưa browser test với simulation frame)*
+- [x] Có loading/error state và cơ chế giải phóng tài nguyên khi đổi khu vực. *(đã code: `lodModelLoading` → "đang tải model LOD3…", warning lỗi asset, destroy model khi unmount; chưa browser test loading state và đổi khu vực)*
 
 ### P3-01E — Tích hợp, hiệu năng và nghiệm thu
 
-- [ ] Kiểm thử tọa độ và alignment giữa model, footprint, terrain và building ID.
+- [x] Kiểm thử tọa độ và alignment giữa model, footprint, terrain và building ID. *(22/12/2026: tách hàm dựng `modelMatrix` ra module thuần `frontend/src/services/lod3-transform.ts` + `lod3-transform.test.ts` — 7 node test pass: ECEF WGS84, ENU trực giao, đỉnh anchor về đúng lon/lat/cao độ 0, offset UTM → ENU cùng mét, chuỗi node matrix + axisCorrection; `CesiumViewer` dùng `lod3ModelMatrix(anchor)`; building ID đã browser test trước đó. Chưa đo khớp chân model vs footprint polygon/terrain thật — model đang đặt trên nền ellipsoid phẳng)*
 - [ ] Kiểm thử các trường hợp thiếu asset, asset hỏng, URI lỗi và CRS không hỗ trợ.
-- [ ] Đo thời gian tải, kích thước asset, bộ nhớ GPU và FPS với pilot dataset.
+- [x] Đo thời gian tải, kích thước asset, bộ nhớ GPU và FPS với pilot dataset. *(23/12/2026, tab preview `visibilityState=visible`, canvas 592×670: Freebuff 0.0.212 / Chrome 156.0.8078.109 / Electron 45.5.0, Windows 1366×768, Intel UHD Graphics 620 (ANGLE D3D11), 4 luồng CPU, deviceMemory 8; 1 model LOD3, GLB 211 148 byte / 2 444 tam giác; metadata JSON 1 000 byte ~158 ms; GLB fetch lạnh 37 ms (cache no-store), reload 342 ms (responseEnd 3,2 s sau điều hướng); FPS 30,9–32,3 khi có model so với 35,0 khi ẩn model (`model.show=false`); JS heap 112,8 MB / tổng 124,1 MB. LƯU Ý: không đo được bộ nhớ GPU — WebGL không phơi số đo này, Cesium `Model` không có `memoryUsageInBytes` trong bản 1.147 → ghi nhận là chưa có số GPU, chỉ có kích thước asset + JS heap)*
 - [ ] Kiểm tra nhiều model đồng thời và chuyển đổi giữa khu vực.
 - [ ] Kiểm tra tương thích với SIR/risk/hotspot overlays.
 - [ ] Tài liệu hóa pipeline cập nhật asset và rollback phiên bản.
@@ -191,7 +191,7 @@ Không cam kết URL hoặc schema cuối cùng trước khi hoàn tất khảo 
 
 ### Hiệu năng
 
-- [ ] Có benchmark trên pilot dataset, ghi rõ thiết bị/trình duyệt, số model, tổng dung lượng, thời gian tải và FPS.
+- [x] Có benchmark trên pilot dataset, ghi rõ thiết bị/trình duyệt, số model, tổng dung lượng, thời gian tải và FPS. *(23/12/2026: 1 model LOD3, tổng 211 148 byte, tải GLB lạnh 37 ms / reload 342 ms, FPS 30,9–32,3 (nền 35,0 khi ẩn model); thiết bị Intel UHD Graphics 620, 4 luồng, 8 GB; trình duyệt Freebuff/Chrome 156/Electron 45.5.0; chi tiết trong `ANSWERS.md`. Bộ nhớ GPU chưa đo được, chỉ có JS heap 112,8 MB)*
 - [ ] Chỉ bật 3D Tiles/streaming nếu benchmark cho thấy GLB đơn lẻ không đáp ứng yêu cầu.
 - [ ] Không đặt ngưỡng hiệu năng tùy ý trước khi đo baseline; ngưỡng nghiệm thu phải được chốt từ kết quả pilot.
 

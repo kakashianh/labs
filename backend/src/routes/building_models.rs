@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 #[derive(Debug, Serialize)]
 pub struct ModelAssetItem {
+    pub building_id: Uuid,
     pub id: Uuid,
     pub lod_level: i16,
     pub format: String,
@@ -44,10 +45,58 @@ pub struct ModelsQuery {
 }
 
 pub fn router() -> Router<AppState> {
-    Router::new().route(
-        "/api/v1/buildings/:building_id/models",
-        get(list_building_models),
+    Router::new()
+        .route(
+            "/api/v1/buildings/:building_id/models",
+            get(list_building_models),
+        )
+        // P3-01D: toàn bộ asset hiện có trong study area — frontend gọi một lần
+        // thay vì N request per-building.
+        .route("/api/v1/models", get(list_all_models))
+}
+
+pub async fn list_all_models(
+    State(state): State<AppState>,
+) -> Result<Json<DataResponse<Vec<ModelAssetItem>>>> {
+    let rows: Vec<ModelAssetRow> = sqlx::query_as(
+        r#"SELECT id, building_id, lod_level, format, asset_uri, source_type, source_reference,
+                  source_crs, model_transform, version, validation_status, license,
+                  attribution, known_limitations
+           FROM public.building_model_assets
+           ORDER BY created_at DESC"#,
     )
+    .fetch_all(&state.db)
+    .await?;
+
+    let data = rows
+        .into_iter()
+        .map(|row| {
+            if !is_safe_asset_uri(&row.asset_uri) {
+                tracing::warn!(uri = %row.asset_uri, "unsafe asset_uri rejected");
+                return Err(AppError::Internal(anyhow::anyhow!(
+                    "stored asset_uri failed the safety guard"
+                )));
+            }
+            Ok(ModelAssetItem {
+                building_id: row.building_id,
+                id: row.id,
+                lod_level: row.lod_level,
+                format: row.format,
+                asset_uri: row.asset_uri,
+                source_type: row.source_type,
+                source_reference: row.source_reference,
+                source_crs: row.source_crs,
+                model_transform: row.model_transform,
+                version: row.version,
+                validation_status: row.validation_status,
+                license: row.license,
+                attribution: row.attribution,
+                known_limitations: row.known_limitations,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+
+    Ok(Json(DataResponse { data }))
 }
 
 /// Reject anything that is not a server-relative `/assets/...` URI without
@@ -108,6 +157,7 @@ pub async fn list_building_models(
                 )));
             }
             Ok(ModelAssetItem {
+                building_id,
                 id: row.id,
                 lod_level: row.lod_level,
                 format: row.format,
@@ -130,6 +180,7 @@ pub async fn list_building_models(
 
 #[derive(Debug, sqlx::FromRow)]
 struct ModelAssetRow {
+    building_id: Uuid,
     id: Uuid,
     lod_level: i16,
     format: String,

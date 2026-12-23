@@ -48,6 +48,11 @@ export default defineConfig({
         target: 'http://127.0.0.1:8000',
         changeOrigin: true,
       },
+      // P3-01D: LOD model assets (GLB/CityJSON) từ backend static storage.
+      '/assets': {
+        target: 'http://127.0.0.1:8000',
+        changeOrigin: true,
+      },
     },
   },
 })
