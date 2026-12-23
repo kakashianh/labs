@@ -4,6 +4,7 @@ import {
   findFloorById,
   formatFloorLabel,
   getFloorDisplayRisk,
+  getFloorDemoColor,
   groupFloorResultsByBuilding,
   pickDefaultFloorId,
   resolveFloorPick,
@@ -280,4 +281,13 @@ test('fetchBuildingFloorStates checks building/time-step consistency and surface
   } finally {
     globalThis.fetch = originalFetch
   }
+})
+
+test('demo floor palette uses documented ratios and keeps zero-population unclassified', () => {
+  assert.equal(getFloorDemoColor(floor(FLOOR_A_GROUND, BUILDING_A, 0, { population: 0, infection_ratio: null })), 'unclassified')
+  assert.equal(getFloorDemoColor(floor(FLOOR_A_GROUND, BUILDING_A, 0, { infection_ratio: 0 })), 'green')
+  assert.equal(getFloorDemoColor(floor(FLOOR_A_GROUND, BUILDING_A, 0, { infection_ratio: 0.0499 })), 'yellow')
+  assert.equal(getFloorDemoColor(floor(FLOOR_A_GROUND, BUILDING_A, 0, { infection_ratio: 0.05 })), 'orange')
+  assert.equal(getFloorDemoColor(floor(FLOOR_A_GROUND, BUILDING_A, 0, { infection_ratio: 0.1499 })), 'orange')
+  assert.equal(getFloorDemoColor(floor(FLOOR_A_GROUND, BUILDING_A, 0, { infection_ratio: 0.15 })), 'red')
 })
