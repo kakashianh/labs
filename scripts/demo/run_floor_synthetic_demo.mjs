@@ -19,6 +19,32 @@ if (apiUrl.protocol !== 'http:' && apiUrl.protocol !== 'https:') {
   throw new Error('API_BASE_URL must use HTTP or HTTPS.')
 }
 
+async function resolveDatabaseUrl() {
+  if (process.env.DATABASE_URL) return process.env.DATABASE_URL
+  try {
+    const envText = await readFile(resolve('.env'), 'utf8')
+    const match = envText.match(/^\\s*DATABASE_URL\\s*=\\s*(.*?)\\s*$/m)
+    if (match) return match[1].replace(/^['"]|['"]$/g, '')
+  } catch {
+    // The caller may provide DATABASE_URL through the process environment.
+  }
+  return null
+}
+
+const databaseUrl = await resolveDatabaseUrl()
+if (!databaseUrl) {
+  throw new Error('Refusing to run without DATABASE_URL. Set it to a disposable local PostGIS database (or put it in the repository .env).')
+}
+let databaseHost
+try {
+  databaseHost = new URL(databaseUrl).hostname
+} catch {
+  throw new Error('DATABASE_URL is not a valid PostgreSQL URL.')
+}
+if (!allowedHosts.has(databaseHost)) {
+  throw new Error('Refusing to run: DATABASE_URL does not point to localhost/127.0.0.1/::1. This prevents synthetic writes to Neon or another remote database.')
+}
+
 const fixturePath = resolve(process.argv[2] ?? 'data/floors/floor-synthetic-demo.json')
 const fixture = JSON.parse(await readFile(fixturePath, 'utf8'))
 if (
