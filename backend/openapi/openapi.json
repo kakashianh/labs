@@ -3653,6 +3653,7 @@
           "building_population",
           "population_matches",
           "floor_mode_eligible",
+          "readiness_basis",
           "reasons",
           "missing_snapshot_floor_ids",
           "unverified_floor_ids",
@@ -3727,6 +3728,14 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          "readiness_basis": {
+            "type": "string",
+            "enum": [
+              "verified_population",
+              "synthetic_demo_fixture"
+            ],
+            "description": "Readiness basis; synthetic fixtures remain unverified in storage and require exact run-scoped provenance."
           }
         }
       },
