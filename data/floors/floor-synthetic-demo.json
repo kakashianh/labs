@@ -1,7 +1,7 @@
 {
   "dataset_reference": "p3-02g-synthetic-floor-demo-v1-seed-20261223",
   "source_type": "other",
-  "source_reference": "SYNTHETIC: generated from scratch for local/demo only; seed=20261223; population is fictional and not measured or inferred from building geometry.",
+  "source_reference": "SYNTHETIC: fictional floor/population template for the P3-02G demo; values are not measured and are not inferred from building geometry.",
   "captured_at": null,
   "buildings": [
     {
