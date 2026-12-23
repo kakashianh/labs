@@ -1075,3 +1075,74 @@ Test dự kiến (chi tiết ở spec mục 9):
 ## 3. Ghi chú
 
 - Chưa commit/push; các file rác `.freepi/`, `PROMT.md`, `package-lock.json` vẫn ngoài commit.
+
+---
+
+# P3-02C — Commit/push và đọc task tiếp theo trong plan (23/12/2026)
+
+## 1. Commit và push
+
+- Đã stage đúng 14 file của P3-02C: `.github/workflows/ci.yml`, `.task/[P3-02] - Floor-level Population and Epidemic Modeling/plan.md`, `P3-02C-floor-sir-spec.md`, `ANSWERS.md`, `backend/openapi/openapi.json`, `backend/src/router.rs`, `backend/src/routes/mod.rs`, `backend/src/routes/openapi.rs`, `backend/src/routes/floor_simulation_init.rs`, `backend/src/routes/spatial_simulation_run.rs`, `backend/src/simulation/mod.rs`, `backend/src/simulation/floor.rs`, `backend/src/simulation/floor_sir.rs`, `backend/tests/floor_simulation_api.rs`.
+- **Không** đưa vào commit: `.freepi/`, `PROMT.md`, `package-lock.json` (vẫn untracked sau push).
+- Commit: `a436c18 feat(backend): P3-02C floor-mode SIR engine and initialization` (14 files changed, 3711 insertions, 24 deletions).
+- Push: `5e2f2d0..a436c18  project/3D-map-medical -> project/3D-map-medical` (remote `origin https://github.com/kakashianh/labs.git`).
+
+## 2. Task tiếp theo trong plan: P3-02D — Inter-floor / inter-building transmission
+
+Các ô cần làm (`.task/[P3-02] - Floor-level Population and Epidemic Modeling/plan.md` mục 6, dòng 123–129):
+1. Đánh giá dữ liệu cần thiết để mô hình hóa di chuyển/tiếp xúc giữa tầng.
+2. Định nghĩa node, edge, adjacency, distance/weight semantics và tránh double-counting.
+3. So sánh baseline không coupling với phương án inter-floor coupling.
+4. Chỉ triển khai coupling sau khi assumptions, parameters và validation strategy được review/approval.
+5. Nếu thiếu dữ liệu, giữ baseline đơn giản và ghi rõ giới hạn.
+
+**Deliverable:** transmission model decision record và implementation nếu được duyệt.
+
+## 3. Ràng buộc và dữ liệu hiện có liên quan P3-02D
+
+- P3-02C hiện chỉ triển khai baseline local-only: mỗi floor chạy SIR độc lập (không vertical adjacency, stairs, elevator, airflow, movement; không dùng `radius_m`, không gọi adjacency building-level); aggregate building chỉ là tổng floor state sau mỗi bước, không feedback.
+- Plan yêu cầu không mặc định lây giữa các tầng chỉ vì cùng building, cũng không mặc định không có lây nhiễm; không tự áp công thức neighbor pressure building-level cho floor khi chưa xác định lại khoảng cách/adjacency; mọi cross-floor/inter-building coupling cần approval trước khi code.
+- Schema hiện có: `floors` có `floor_number`/`kind`/`label`, `elevation_m` (nullable), `floor_area_m2` (nullable), provenance `source_type`/`source_reference`/`captured_at`; `floor_population_snapshots` append-only; `simulation_floor_states` (initial S/I/R + snapshot) và `simulation_floor_results` (theo time_step). **Chưa có** dữ liệu/bảng cầu thang, thang máy, ống gió, luồng di chuyển, lịch tiếp xúc hay trọng số liên tầng; `elevation_m`/`floor_area_m2` không phải nguồn population.
+- Dữ liệu floor trong Neon hiện chưa có (mới chỉ import qua test PostGIS container); floor-mode API đã có `initialize-floor`, `/run` rẽ nhánh, results/aggregate/risk/hotspots đọc aggregate building; chưa có API đọc floor results (thuộc P3-02E).
+- Task P3-02E (API + Cesium floor visualization) và P3-02F (validation/acceptance) nằm sau P3-02D trong cùng plan; P3-02D chưa có spec riêng.
+
+## 4. Hướng làm đề xuất khi bắt đầu P3-02D
+
+1. Viết decision record/spec P3-02D trước khi sửa code: inventory dữ liệu thật đang có, nêu rõ thiếu dữ liệu tiếp xúc/di chuyển, liệt kê phương án (giữ baseline local-only; hoặc coupling giả định có tham số/validation rõ) và đánh dấu rõ giả định, không tuyên bố tiếp xúc thực tế.
+2. Nếu có phương án coupling: định nghĩa node floor/building, edge/adjacency (ví dụ vertical block intra-building, ngưỡng tầng), đơn vị/trọng số, công thức pressure, thứ tự cập nhật synchronous, tránh double-counting giữa floor và building; đề xuất tham số optional để không phá baseline building-level/floor local-only hiện tại.
+3. Chỉ triển khai sau khi người dùng review/approval assumptions, parameters, validation và migration (nếu cần); nếu không có approval hoặc thiếu dữ liệu, giữ baseline và ghi limitations vào plan/ANSWERS.
+- **Chưa code gì cho P3-02D**; mục này chỉ ghi kết quả đọc plan sau khi commit/push.
+
+---
+
+# P3-02D — Decision record/spec inter-floor / inter-building transmission (23/12/2026)
+
+**Trạng thái:** đã viết decision record/spec tại `.task/[P3-02] - Floor-level Population and Epidemic Modeling/P3-02D-inter-floor-decision-record.md`; **đề xuất đang chờ review/approval; chưa triển khai coupling** (không sửa engine/API/DB/OpenAPI/test code). Baseline P3-02C local-only vẫn là hành vi duy nhất được triển khai. Plan P3-02D đã tick 4 ô tài liệu/đánh giá (dữ liệu, định nghĩa đề xuất, so sánh, giới hạn); ô triển khai coupling vẫn để trống chờ approval.
+
+## 1. Đánh giá dữ liệu cần thiết (spec mục 3)
+
+- **Có:** floor identity + `building_id` + `floor_number`/`kind`/`label` (convention P3-02B); population snapshot floor đã verify (workflow P3-02B; copy vào `simulation_floor_states`); `elevation_m`/`floor_area_m2` nullable; building footprint (chỉ phục vụ building-level).
+- **Thiếu:** stairs/thang máy/lối nối tầng (vị trí, sức chứa, lịch); luồng di chuyển/lịch sử sử dụng/thời gian lưu trú; thông gió/airflow dùng chung; dữ liệu ca bệnh theo tầng để hiệu chỉnh; chưa có floor data thật trong Neon (mới test PostGIS container).
+- `elevation_m`/`floor_area_m2` nullable/không nhất quán vertical reference, không dùng làm population hay khoảng cách vật lý mặc định. Kết luận: không đủ dữ liệu hiệu chỉnh inter-floor; baseline local-only tiếp tục làm mặc định.
+
+## 2. Baseline vs phương án (spec mục 4–5)
+
+- **Option A — baseline P3-02C local-only:** mỗi floor SIR độc lập `beta * I_f/N_f`, synchronous explicit Euler, building aggregate `Σ` floor, không feedback, không dùng `radius_m`; không cần thêm dữ liệu/migration; **khuyến nghị mặc định hiện tại**.
+- **Option B — vertical coupling cùng building (đề xuất chờ duyệt):** chỉ nối floor kề nhau trong cùng building theo level; không inter-building; tham số optional, mặc định tắt; không cần migration nếu chỉ suy cạnh từ `floors`.
+- **Option C — inter-building floor coupling hoặc mixed building/floor:** **không đưa vào P3-02D** vì thiếu dữ liệu, nguy cơ double-counting với building-level KAN-23 và cần spec/approval riêng.
+
+## 3. Định nghĩa Option B (spec mục 6, 7 — chưa code)
+
+- **Node:** chỉ floor trong run (`floor_id`, `building_id`, `N_f`, `S/I/R`); building chỉ là aggregate view, không phải node truyền nhiễm.
+- **Edge/adjacency:** cạnh vô hướng canonical `(min(floor_id), max(floor_id))`, mỗi cặp một lần, không self/duplicate; chỉ giữa floor kề nhau trong danh sách floor của cùng building sort `(floor_number, floor_id)`, tạo cạnh khi `0 < d_levels <= vertical_radius_levels`; tối đa `F - B` cạnh, không complete graph; server tự suy cạnh từ `floors`.
+- **Distance:** `d_levels = |floor_number_a - floor_number_b|` theo đơn vị level convention (0 ground, 1 upper, -1 basement, 0.5 mezzanine), không phải mét; không dùng `elevation_m`/`floor_area_m2`/LOD3/footprint.
+- **Weight:** `w = 1/d_levels`; floor đích `N_f > 0` tính `neighbor_prevalence = Σ w*(I_g/N_g) / Σw` trên hàng xóm có `N_g > 0` (`Σw=0` → 0), `infection_pressure = beta * (I_f/N_f + alpha_v * neighbor_prevalence)`; floor `N=0` inert, không vào mẫu số; cập nhật synchronous snapshot đầu bước, clamp flow, conservation/tolerance như P3-02C, aggregate sau bước không feedback.
+- **Chống double-counting:** một loại node floor; không cộng building-level pressure; không trộn mode building/floor; một cạnh một lần; aggregate không sinh flow; neighbor prevalence chuẩn hóa; synchronous; không tự bắc cầu qua floor thiếu dữ liệu/cạnh liên building.
+- **Tham số đề xuất:** `vertical_coupling_alpha` hữu hạn `>= 0`, mặc định `0.0` = tắt coupling (trùng baseline); `vertical_radius_levels` hữu hạn `> 0`, mặc định `1.0`, tối đa `10.0`; giữ `beta/gamma/dt/steps` và validate `radius_m` như hiện tại; `alpha_v=0` tương lai phải trùng hệt baseline P3-02C. Hình dạng field API `/run` chưa chốt; chưa thêm field nào vào code hiện tại.
+- **Validation/error đề xuất:** tham số sai → 400; floor state/building inconsistency → 409; numerical/overflow/conservation → 500 ẩn chi tiết; giữ limits `MAX_BUILDINGS=500`, `MAX_FLOORS=1_000`, rows `<=250_000`, steps/duration; replay 200/409 như hiện tại. Có test plan unit + integration cho Option B nếu được duyệt, gồm regression `alpha_v=0` trùng baseline và kiểm tra không lây khác building/cùng bước.
+
+## 4. Giới hạn và điều kiện approval
+
+- Không có dữ liệu stairs/elevator/movement/airflow/calibration; mọi trọng số/hệ số chỉ là giả định tham số hóa, không được diễn giải là mô phỏng tiếp xúc thực tế hay khuyến nghị y tế; building aggregate chỉ là tổng đường cong floor.
+- Cần approval tối thiểu: chọn Option A hay Option B; nếu B thì chốt công thức `beta*(local + alpha_v*neighbor)`, `1/d_levels`, adjacency kề nhau cùng building, range/default tham số, API/config shape và không migration; xác nhận validation/test/limitations. Không approval → không code coupling, giữ baseline.
+- **Chưa thêm migration/engine/API/OpenAPI/test code cho P3-02D**; chỉ tạo tài liệu spec và cập nhật plan/ANSWERS. Chưa commit/push thay đổi tài liệu P3-02D.

@@ -121,12 +121,12 @@ State phải gắn với simulation/time step, không ghi đè population gốc:
 **Deliverable:** floor SIR engine có invariants, test cases và tài liệu assumptions.
 
 ### P3-02D — Inter-floor / inter-building transmission
-- [ ] Đánh giá dữ liệu cần thiết để mô hình hóa di chuyển/tiếp xúc giữa tầng.
-- [ ] Định nghĩa node, edge, adjacency, distance/weight semantics và tránh double-counting.
-- [ ] So sánh baseline không coupling với phương án inter-floor coupling.
-- [ ] Chỉ triển khai coupling sau khi assumptions, parameters và validation strategy được review/approval.
-- [ ] Nếu thiếu dữ liệu, giữ baseline đơn giản và ghi rõ giới hạn.
-**Deliverable:** transmission model decision record và implementation nếu được duyệt.
+- [x] Đánh giá dữ liệu cần thiết để mô hình hóa di chuyển/tiếp xúc giữa tầng. *(23/12/2026 — `P3-02D-inter-floor-decision-record.md` mục 3: floor identity/level/population snapshot đã có; `elevation_m`/`floor_area_m2` nullable không phải khoảng cách thực; **thiếu** stairs/elevator/luồng di chuyển/lịch sử sử dụng/thông gió/ca bệnh theo tầng; chưa có floor data thật trong Neon; kết luận không đủ dữ liệu hiệu chỉnh inter-floor)*
+- [x] Định nghĩa node, edge, adjacency, distance/weight semantics và tránh double-counting. *(23/12/2026 — decision record mục 6 đề xuất Option B chờ approval: node chỉ là floor (building chỉ aggregate); cạnh vô hướng canonical một lần giữa floor kề nhau cùng building theo `(floor_number, floor_id)`, `0 < d_levels <= vertical_radius_levels`, weight `1/d_levels`, `alpha_v`, neighbor prevalence chuẩn hóa, floor `N=0` inert/không vào mẫu số; 7 quy tắc chống double-counting: không building node truyền nhiễm, không trộn mode, một cạnh một lần, aggregate không feedback, synchronous snapshot)*
+- [x] So sánh baseline không coupling với phương án inter-floor coupling. *(23/12/2026 — decision record mục 4–5: Option A baseline P3-02C local-only là mặc định/khuyến nghị; Option B vertical cùng building chỉ là đề xuất chờ approval, không cần migration nếu chỉ suy cạnh từ `floors`; Option C inter-building floor/mixed không đưa vào P3-02D vì thiếu dữ liệu và nguy cơ double-counting; bảng so sánh dữ liệu/độ phức tạp/tương thích/rủi ro)*
+- [ ] Chỉ triển khai coupling sau khi assumptions, parameters và validation strategy được review/approval. *(kế hoạch 23/12/2026 — decision record mục 7–8, 10: tham số đề xuất `vertical_coupling_alpha >= 0` mặc định 0 (tắt), `vertical_radius_levels` mặc định 1.0 `<= 10.0`, validation/error mapping và test plan; **chưa triển khai code/migration/API** — chờ review/approval; nếu không approval giữ baseline P3-02C)*
+- [x] Nếu thiếu dữ liệu, giữ baseline đơn giản và ghi rõ giới hạn. *(23/12/2026 — decision record mục 3.2, 9, 11: không có dữ liệu stairs/elevator/movement/airflow/calibration; baseline P3-02C local-only vẫn là hành vi duy nhất được triển khai; ghi rõ không tuyên bố mô phỏng tiếp xúc thực tế, không dùng `elevation_m`/`floor_area_m2` thay khoảng cách vật lý)*
+**Deliverable:** transmission model decision record và implementation nếu được duyệt. *(23/12/2026 — decision record đã viết `P3-02D-inter-floor-decision-record.md`; implementation coupling chưa làm, chờ approval)*
 
 ### P3-02E — API and Cesium floor visualization
 - [ ] Thiết kế API lấy floor list và floor-level population/SIR/risk theo simulation/time step.
