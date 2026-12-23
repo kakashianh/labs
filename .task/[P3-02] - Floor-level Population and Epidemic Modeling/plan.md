@@ -233,3 +233,14 @@ Không tạo endpoint cho đến khi API patterns và authorization hiện tại
 5. Không giả định inter-floor transmission; ghi assumptions và yêu cầu approval.
 6. Không phụ thuộc P3-01/LOD3.
 7. Không tick checklist khi chưa có bằng chứng.
+
+
+### P3-02G implementation status — PR #91
+
+**Implementation draft (23/12/2026):**
+- Added `scripts/demo/run_floor_synthetic_demo.mjs`: loopback-only API guard; synthetic provenance check; fixture import; version-1 snapshot demo review; exact population readiness validation; deterministic per-floor initial seeds; floor-mode initialization; 30-step SIR run; simulation summary output.
+- Added Cesium schematic floor bands for the currently selected building. Band color is recalculated from the selected time step's `I_f/N_f`; click properties carry `buildingId`, `floorId`, `simulationId`, and `timeStep`.
+- Added demo-only palette helper/tests and a visible legend: green (0), yellow ((0, 0.05)), orange ([0.05, 0.15)), red ([0.15, 1]), grey (unclassified).
+- Documented the local-only demo runner and synthetic-data limitations in root `README.md` and `data/floors/README.md`.
+
+**Validation is still pending:** this implementation was authored through GitHub file operations; no local Rust/Node toolchain or browser session was available in the authoring environment. Do not tick the P3-02G end-to-end, deterministic runtime, Cesium picking, timeline visual, or final acceptance checkboxes until PR CI and local browser acceptance have produced evidence. PR: https://github.com/kakashianh/labs/pull/91
