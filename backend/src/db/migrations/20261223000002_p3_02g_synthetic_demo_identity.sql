@@ -5,6 +5,7 @@
 CREATE TABLE public.p3_02g_demo_runs (
     run_id UUID PRIMARY KEY,
     region_id UUID NOT NULL UNIQUE REFERENCES public.regions(id) ON DELETE RESTRICT,
+    request_payload JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
