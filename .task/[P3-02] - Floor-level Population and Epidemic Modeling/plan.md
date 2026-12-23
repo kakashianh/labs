@@ -148,6 +148,36 @@ State phải gắn với simulation/time step, không ghi đè population gốc:
 - [x] Ghi rõ limitations; không tuyên bố mô phỏng chính xác tiếp xúc thực tế nếu thiếu dữ liệu. *(23/12/2026 — `ANSWERS.md` mục P3-02F ghi rõ baseline local-only không coupling, không có stairs/elevator/airflow/movement, risk-v1 không phải ngưỡng y tế, không suy population từ geometry/LOD3, không auto-rebalance, chưa có floor data live/E2E trình duyệt; decision record P3-02D giữ nguyên coupling chờ approval)*
 **Deliverable:** acceptance report và tài liệu sử dụng. *(23/12/2026 — acceptance report + hướng dẫn sử dụng + limitations đầy đủ trong `ANSWERS.md` mục P3-02F; `floor_acceptance` integration 1 pass; frontend 47 tests pass; backend 107 lib tests pass; build pass; không commit/push)*
 
+### P3-02G — Minimal reproducible demo with synthetic data (bổ sung để hoàn thiện MVP)
+**Mục tiêu:** có thể mở ứng dụng, nạp một kịch bản floor-level tự tạo, chạy SIR theo thời gian và quan sát kết quả theo tầng trên bản đồ 3D. P3-02G là demo/engineering acceptance, không biến dữ liệu giả thành dữ liệu nghiên cứu thực tế.
+
+**Nguyên tắc dữ liệu synthetic**
+- [ ] Tạo fixture riêng `data/floors/floor-synthetic-demo.json` theo đúng schema import hiện tại; tối thiểu 2 building trong AOI, mỗi building tối thiểu 2 floor, tổng population từng building khớp chính xác tổng floor.
+- [ ] Dữ liệu population, initial infected/recovered và mọi số liệu kịch bản phải được sinh mới bằng quy tắc deterministic, cố định seed; không sao chép/đảo ID hay giả làm số liệu khảo sát.
+- [ ] Đặt `source_type: "other"` và `source_reference` bắt đầu bằng `SYNTHETIC:`; ghi rõ trong notes/README rằng population và epidemic seeds là giả lập, không đo đạc, không suy từ footprint/height/floor area/LOD3.
+- [ ] Giữ fixture synthetic tách khỏi dữ liệu raw/production; không tự động import vào Neon hoặc môi trường dùng cho phân tích thực. Chỉ chạy trên local/dev DB bằng thao tác opt-in rõ ràng.
+- [ ] Bổ sung data dictionary ngắn: building/floor IDs được liên kết với footprint AOI nào, population, initial I/R, seed, quy tắc tạo dữ liệu, mục đích và giới hạn sử dụng. Không gán nhãn verified cho synthetic data như thể đã được khảo sát; nếu API yêu cầu trạng thái verified để chạy demo, chỉ xác nhận đây là **demo fixture review**, không phải xác minh dân số thực.
+
+**Luồng demo end-to-end**
+- [ ] Viết hướng dẫn/command có thể lặp lại: reset fixture ở local/dev → import floor fixture → review/verify demo snapshots → kiểm tra readiness và tổng population → initialize floor-mode với initial infected tường minh → chạy simulation → truy vấn floor results.
+- [ ] Dùng ít nhất 1 floor có initial infected > 0 và 1 floor không có infected ban đầu để người xem nhận biết đường cong S/I/R theo thời gian; không bật inter-floor coupling trong baseline.
+- [ ] Kiểm tra dữ liệu kết quả: S+I+R=N ở mọi floor/time step; building aggregate bằng tổng các floor; risk building = tổng I / tổng N; chạy lại cùng fixture/config cho kết quả deterministic.
+- [ ] Thêm browser E2E hoặc checklist manual có bằng chứng cho các thao tác thực: mở Floor Explorer, chọn building, chọn floor, đổi time step, xem N/S/I/R/risk và click overlay Cesium để xác nhận đúng building_id/floor_id. Ghi rõ môi trường, commit, kết quả; không đánh dấu hoàn tất chỉ dựa trên unit test/build.
+- [ ] Nếu Cesium overlay label hiện tại chưa đủ trực quan để chứng minh “theo tầng”, bổ sung **floor-stack visualization** tối thiểu: các dải/khối tầng xếp theo floor_number trên footprint/extrusion, tô màu theo floor risk và pick được floor_id. Chiều cao tầng mặc định (ví dụ 3 m) chỉ là tham số hiển thị synthetic, phải gắn nhãn “visual estimate”, không ghi ngược vào elevation_m/floor_area_m2 và không tham gia tính lây nhiễm. Nếu không có chiều cao/geometry phù hợp, giữ Floor Explorer dạng danh sách và ghi rõ giới hạn; không bịa hình học thực.
+- [ ] Cập nhật `README.md` và `data/floors/README.md`: phân biệt rõ building-level spatial SIR, floor-mode local-only SIR, dữ liệu synthetic demo và dữ liệu thực cần thu thập; thêm một đường dẫn quick-start tới fixture.
+- [ ] Lập acceptance evidence gọn trong `ANSWERS.md` mục P3-02G: fixture checksum/seed, số building/floor, tổng population, simulation_id, số time steps, kết quả invariant, browser evidence và limitations.
+
+**Tiêu chí hoàn thành tối thiểu**
+1. Một người mới clone repo có thể chạy một kịch bản synthetic floor-mode từ đầu đến cuối mà không cần dữ liệu dân số thật.
+2. Bản đồ 3D chọn được building/floor và hiển thị được trạng thái/risk của floor; nếu dùng floor-stack giả lập thì phải chú thích rõ đó là hình học hiển thị, không phải LOD3.
+3. Có time-series S/I/R và aggregate nhất quán, tái lập được.
+4. Không thay đổi building-level SIR; không bật inter-floor coupling; không ghi dữ liệu synthetic vào production.
+5. README và báo cáo nêu rõ đây là prototype học thuật, không phải dự báo dịch tễ/y tế.
+
+**Không thuộc MVP tối thiểu:** hiệu chỉnh beta/gamma bằng ca bệnh thật, airflow/stairs/elevator/contact network, inter-floor/inter-building coupling, population inference từ hình học, LOD3 cho toàn AOI. Các phần này chỉ mở lại khi có dữ liệu và approval riêng.
+
+**Deliverable:** fixture synthetic có provenance + hướng dẫn chạy demo + browser acceptance evidence + cập nhật README/ANSWERS.
+
 ## 7. API dự kiến
 
 Tên endpoint chỉ là đề xuất, cần khớp conventions hiện tại sau inventory:
@@ -164,7 +194,7 @@ Không tạo endpoint cho đến khi API patterns và authorization hiện tại
 - P3-00: prerequisite cho study area Ingolstadt và building identities mới. P3-02 domain design có thể khảo sát song song, nhưng dữ liệu floor gắn với building IDs chỉ import sau P3-00 base GIS acceptance.
 - P3-01: không phải dependency bắt buộc. P3-02 phải hoạt động với building footprints/extrusions khi chưa có LOD3.
 - Existing building-level SIR: baseline/fallback phải được bảo toàn.
-- Floor population source: cần dữ liệu hoặc nhập liệu có kiểm chứng; không tự tạo population values cho production.
+- Floor population source: dữ liệu thực cần nguồn và review; synthetic values chỉ được tạo riêng cho demo/test, phải gắn nhãn rõ và không được dùng như dữ liệu production/nghiên cứu.
 
 ## 9. Risks and mitigations
 
