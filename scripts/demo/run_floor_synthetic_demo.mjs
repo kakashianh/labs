@@ -1,48 +1,34 @@
 #!/usr/bin/env node
 /**
- * P3-02G local-only synthetic floor demo.
+ * P3-02G Neon/deployed-API demo runner.
  *
- * This script imports the explicitly synthetic fixture, marks its snapshots as
- * reviewed for demo execution, validates readiness, initializes floor-mode SIR,
- * and runs the simulation. It refuses non-loopback API hosts by design.
+ * It never connects directly to PostgreSQL. Synthetic region/buildings/floors
+ * are provisioned atomically by the protected API endpoint. Reuse the same
+ * P3_02G_RUN_ID to make provisioning retries idempotent.
  */
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
-const apiUrl = new URL(process.env.API_BASE_URL ?? 'http://127.0.0.1:8000')
-const allowedHosts = new Set(['127.0.0.1', 'localhost', '[::1]'])
-if (!allowedHosts.has(apiUrl.hostname)) {
-  throw new Error('Refusing to run synthetic demo against a non-local API. Set API_BASE_URL to http://127.0.0.1:8000.')
-}
-if (apiUrl.protocol !== 'http:' && apiUrl.protocol !== 'https:') {
-  throw new Error('API_BASE_URL must use HTTP or HTTPS.')
+const apiValue = process.env.API_BASE_URL
+if (!apiValue) throw new Error('Set API_BASE_URL to the deployed HTTPS API URL.')
+const apiUrl = new URL(apiValue)
+if (apiUrl.protocol !== 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(apiUrl.hostname)) {
+  throw new Error('P3-02G Neon runner requires a deployed HTTPS API; local/loopback URLs are refused.')
 }
 
-async function resolveDatabaseUrl() {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL
-  try {
-    const envText = await readFile(resolve('.env'), 'utf8')
-    const match = envText.match(/^\\s*DATABASE_URL\\s*=\\s*(.*?)\\s*$/m)
-    if (match) return match[1].replace(/^['"]|['"]$/g, '')
-  } catch {
-    // The caller may provide DATABASE_URL through the process environment.
-  }
-  return null
+const provisioningToken = process.env.P3_02G_PROVISIONING_TOKEN
+if (!provisioningToken || provisioningToken.length < 32) {
+  throw new Error('Set P3_02G_PROVISIONING_TOKEN (at least 32 characters) in this one-off runner environment.')
 }
-
-const databaseUrl = await resolveDatabaseUrl()
-if (!databaseUrl) {
-  throw new Error('Refusing to run without DATABASE_URL. Set it to a disposable local PostGIS database (or put it in the repository .env).')
+const runId = process.env.P3_02G_RUN_ID
+if (!runId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(runId)) {
+  throw new Error('Set P3_02G_RUN_ID to a UUID. Reuse it when retrying the same demo.')
 }
-let databaseHost
-try {
-  databaseHost = new URL(databaseUrl).hostname
-} catch {
-  throw new Error('DATABASE_URL is not a valid PostgreSQL URL.')
-}
-if (!allowedHosts.has(databaseHost)) {
-  throw new Error('Refusing to run: DATABASE_URL does not point to localhost/127.0.0.1/::1. This prevents synthetic writes to Neon or another remote database.')
+const longitude = Number(process.env.P3_02G_CENTER_LONGITUDE)
+const latitude = Number(process.env.P3_02G_CENTER_LATITUDE)
+if (!Number.isFinite(longitude) || !Number.isFinite(latitude)) {
+  throw new Error('Set P3_02G_CENTER_LONGITUDE and P3_02G_CENTER_LATITUDE to the schematic demo center.')
 }
 
 const fixturePath = resolve(process.argv[2] ?? 'data/floors/floor-synthetic-demo.json')
@@ -50,15 +36,26 @@ const fixture = JSON.parse(await readFile(fixturePath, 'utf8'))
 if (
   fixture.source_type !== 'other' ||
   typeof fixture.source_reference !== 'string' ||
-  !fixture.source_reference.startsWith('SYNTHETIC:')
+  !fixture.source_reference.startsWith('SYNTHETIC:') ||
+  !Array.isArray(fixture.buildings) ||
+  fixture.buildings.length !== 2
 ) {
-  throw new Error('Fixture provenance is not explicitly marked SYNTHETIC; refusing to import.')
+  throw new Error('Fixture must contain exactly two explicitly SYNTHETIC demo buildings.')
+}
+for (const building of fixture.buildings) {
+  const floorTotal = building.floors.reduce((sum, floor) => sum + floor.population, 0)
+  if (floorTotal !== building.population) {
+    throw new Error('Fixture building population must equal the exact sum of its floor populations.')
+  }
 }
 
-async function api(path, { method = 'GET', body } = {}) {
+async function api(path, { method = 'GET', body, provisioning = false } = {}) {
+  const headers = {}
+  if (body !== undefined) headers['content-type'] = 'application/json'
+  if (provisioning) headers['x-p3-02g-provisioning-token'] = provisioningToken
   const response = await fetch(new URL(path, apiUrl), {
     method,
-    headers: body === undefined ? {} : { 'content-type': 'application/json' },
+    headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   const raw = await response.text()
@@ -71,45 +68,54 @@ async function api(path, { method = 'GET', body } = {}) {
 }
 
 console.log(`API: ${apiUrl.origin}`)
-console.log(`Fixture: ${fixturePath}`)
-console.log('WARNING: synthetic values are fictional and are not epidemiological observations.')
+console.log(`Demo run: ${runId}`)
+console.log('All generated building geometry and population values are fictional schematic demo data.')
 
-const imported = await api('/api/v1/floors/import', { method: 'POST', body: fixture })
-const importedBuildings = imported?.data?.buildings
-if (!Array.isArray(importedBuildings) || importedBuildings.length !== fixture.buildings.length) {
-  throw new Error('Import response did not contain the expected building/floor IDs.')
+const provisioned = await api('/api/v1/internal/p3-02g/synthetic-demo/provision', {
+  method: 'POST',
+  provisioning: true,
+  body: {
+    run_id: runId,
+    center_longitude: longitude,
+    center_latitude: latitude,
+    building_radius_m: 20,
+  },
+})
+if (
+  provisioned.run_id !== runId ||
+  provisioned.provenance !== 'SYNTHETIC:P3-02G' ||
+  provisioned.geometry_kind !== 'schematic_not_surveyed' ||
+  !Array.isArray(provisioned.buildings) ||
+  provisioned.buildings.length !== fixture.buildings.length
+) {
+  throw new Error('Protected provisioning endpoint returned an unexpected run/building payload.')
 }
 
 const initializedBuildings = []
-for (let buildingIndex = 0; buildingIndex < fixture.buildings.length; buildingIndex += 1) {
-  const sourceBuilding = fixture.buildings[buildingIndex]
-  const importedBuilding = importedBuildings.find((item) => item.building_id === sourceBuilding.building_id)
-  if (!importedBuilding || importedBuilding.floor_ids.length !== sourceBuilding.floors.length) {
-    throw new Error(`Import result mismatch for building ${sourceBuilding.building_id}.`)
-  }
-
-  for (const floorId of importedBuilding.floor_ids) {
-    await api(`/api/v1/floors/${floorId}/population/1/verify`, {
-      method: 'POST',
-      body: { verification_status: 'verified' },
-    })
+for (let index = 0; index < fixture.buildings.length; index += 1) {
+  const sourceBuilding = fixture.buildings[index]
+  const provisionedBuilding = provisioned.buildings[index]
+  if (
+    provisionedBuilding.floor_ids?.length !== sourceBuilding.floors.length ||
+    provisionedBuilding.population !== sourceBuilding.population
+  ) {
+    throw new Error(`Provisioned floor/population mismatch for synthetic building ${index + 1}.`)
   }
 
   const readiness = await api(
-    `/api/v1/buildings/${sourceBuilding.building_id}/floors/validate-population`,
-    { method: 'POST', body: { population: sourceBuilding.population } },
+    `/api/v1/buildings/${provisionedBuilding.building_id}/floors/validate-population`,
+    { method: 'POST', body: { population: provisionedBuilding.population } },
   )
   if (!readiness.floor_mode_eligible || readiness.reasons.length > 0) {
-    throw new Error(`Floor readiness failed for ${sourceBuilding.building_id}: ${readiness.reasons.join(', ')}`)
+    throw new Error(`Floor readiness failed for ${provisionedBuilding.building_id}: ${readiness.reasons.join(', ')}`)
   }
 
   initializedBuildings.push({
-    building_id: sourceBuilding.building_id,
-    population: sourceBuilding.population,
-    floors: importedBuilding.floor_ids.map((floorId, floorIndex) => ({
+    building_id: provisionedBuilding.building_id,
+    population: provisionedBuilding.population,
+    floors: provisionedBuilding.floor_ids.map((floorId, floorIndex) => ({
       floor_id: floorId,
-      // Deterministic seed: only the first floor starts infected.
-      initial_infected: buildingIndex === 0 && floorIndex === 0 ? 2 : 0,
+      initial_infected: index === 0 && floorIndex === 0 ? 2 : 0,
       initial_recovered: 0,
     })),
   })
@@ -126,15 +132,16 @@ const run = await api(`/api/v1/simulations/${simulationId}/run`, {
   method: 'POST',
   body: { radius_m: 100, beta: 0.25, gamma: 0.08, dt: 0.1, steps: 30 },
 })
-
 const summary = await api(`/api/v1/simulations/${simulationId}`)
 console.log(JSON.stringify({
+  run_id: runId,
+  region_id: provisioned.region_id,
   simulation_id: simulationId,
   status: summary.status,
   simulation_mode: summary.simulation_mode,
-  buildings: fixture.buildings.length,
-  floors: fixture.buildings.reduce((sum, building) => sum + building.floors.length, 0),
-  population_total: fixture.buildings.reduce((sum, building) => sum + building.population, 0),
+  buildings: provisioned.buildings.length,
+  floors: provisioned.buildings.reduce((sum, building) => sum + building.floor_ids.length, 0),
+  population_total: provisioned.buildings.reduce((sum, building) => sum + building.population, 0),
   initial_infected_total: 2,
   run,
   time_step_count: summary.time_step_count,
