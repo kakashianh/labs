@@ -38,6 +38,8 @@ pub struct ProvisionedSyntheticBuilding {
     pub external_id: String,
     pub population: i32,
     pub floor_ids: Vec<Uuid>,
+    /// Synthetic fixture populations in floor_ids order; never a verified census.
+    pub floor_populations: Vec<i32>,
 }
 
 #[derive(Debug, Serialize)]
@@ -165,26 +167,40 @@ pub async fn provision_synthetic_demo(
         for (index, row) in rows.into_iter().enumerate() {
             let building_id: Uuid = row.try_get("building_id")?;
             let floor_rows = sqlx::query(
-                "SELECT id FROM public.floors WHERE building_id = $1 ORDER BY floor_number",
+                r#"SELECT f.id, s.version, s.population, s.verification_status, s.source_reference
+                   FROM public.floors f
+                   LEFT JOIN LATERAL (
+                       SELECT version, population, verification_status, source_reference
+                       FROM public.floor_population_snapshots
+                       WHERE floor_id = f.id
+                       ORDER BY version DESC LIMIT 1
+                   ) s ON TRUE
+                   WHERE f.building_id = $1
+                   ORDER BY f.floor_number"#,
             )
             .bind(building_id)
             .fetch_all(&mut *tx)
             .await?;
-            if floor_rows.len() != 3 {
+            let expected_populations = if index == 0 { vec![18, 12, 10] } else { vec![10, 14, 6] };
+            let expected_source = format!("SYNTHETIC:P3-02G:{}", request.run_id);
+            if floor_rows.len() != 3 || floor_rows.iter().enumerate().any(|(floor_index, floor)| {
+                floor.try_get::<Option<i32>, _>("version").ok().flatten() != Some(1)
+                    || floor.try_get::<Option<i32>, _>("population").ok().flatten() != expected_populations.get(floor_index).copied()
+                    || floor.try_get::<Option<String>, _>("verification_status").ok().flatten().as_deref() != Some("unverified")
+                    || floor.try_get::<Option<String>, _>("source_reference").ok().flatten().as_deref() != Some(expected_source.as_str())
+            }) {
                 return Err(AppError::Conflict(
-                    "existing synthetic demo run has incomplete floor data; refusing implicit repair"
-                        .into(),
+                    "existing synthetic demo run has incomplete or inconsistent floor snapshots; refusing implicit repair".into(),
                 ));
             }
-            let floor_ids = floor_rows
-                .into_iter()
-                .map(|floor| floor.try_get("id"))
+            let floor_ids = floor_rows.iter().map(|floor| floor.try_get("id"))
                 .collect::<std::result::Result<Vec<Uuid>, sqlx::Error>>()?;
             buildings.push(ProvisionedSyntheticBuilding {
                 building_id,
                 external_id: row.try_get("external_id")?,
-                population: if index == 0 { 40 } else { 30 },
+                population: expected_populations.iter().sum(),
                 floor_ids,
+                floor_populations: expected_populations,
             });
         }
         tx.commit().await?;
@@ -282,7 +298,7 @@ pub async fn provision_synthetic_demo(
             } else {
                 floor_index.to_string()
             };
-            let notes = "SYNTHETIC demo value; fictional teaching data, not measured. Verified only as a demo fixture.";
+            let notes = "SYNTHETIC demo value; fictional teaching data, not measured or verified. Synthetic demo readiness is isolated from real-population verification.";
             let floor_id: Uuid = sqlx::query_scalar(
                 r#"INSERT INTO public.floors
                    (building_id, floor_number, kind, label, source_type,
@@ -303,7 +319,7 @@ pub async fn provision_synthetic_demo(
                 r#"INSERT INTO public.floor_population_snapshots
                    (floor_id, version, population, verification_status,
                     source_type, source_reference, notes)
-                   VALUES ($1, 1, $2, 'verified', 'other', $3, $4)"#,
+                   VALUES ($1, 1, $2, 'unverified', 'other', $3, $4)"#,
             )
             .bind(floor_id)
             .bind(population)
@@ -318,6 +334,7 @@ pub async fn provision_synthetic_demo(
             external_id,
             population: floor_population.iter().sum(),
             floor_ids,
+            floor_populations: floor_population.to_vec(),
         });
     }
 
@@ -379,43 +396,60 @@ pub async fn cleanup_synthetic_demo(
 
     let external_simulation_reference: bool = sqlx::query_scalar(
         r#"SELECT EXISTS (
-               SELECT 1
-               FROM public.simulation_floor_states fs
+               -- Any external simulation referencing this run's floors.
+               SELECT 1 FROM public.simulation_floor_states fs
                JOIN public.floors f ON f.id = fs.floor_id
                JOIN public.buildings b ON b.id = f.building_id
                JOIN public.simulation_runs sr ON sr.id = fs.simulation_id
                WHERE b.synthetic_demo_run_id = $1
                  AND (sr.request_id IS DISTINCT FROM $1 OR sr.simulation_mode <> 'floor')
                UNION ALL
-               SELECT 1
-               FROM public.simulation_floor_results fr
+               SELECT 1 FROM public.simulation_floor_results fr
                JOIN public.floors f ON f.id = fr.floor_id
                JOIN public.buildings b ON b.id = f.building_id
                JOIN public.simulation_runs sr ON sr.id = fr.simulation_id
                WHERE b.synthetic_demo_run_id = $1
                  AND (sr.request_id IS DISTINCT FROM $1 OR sr.simulation_mode <> 'floor')
+               -- Any external simulation referencing this run's buildings.
                UNION ALL
-               SELECT 1
-               FROM public.simulation_building_states bs
+               SELECT 1 FROM public.simulation_building_states bs
+               JOIN public.buildings b ON b.id = bs.building_id
                JOIN public.simulation_runs sr ON sr.id = bs.simulation_id
-               WHERE sr.request_id = $1
-                 AND sr.simulation_mode = 'floor'
-                 AND NOT EXISTS (
-                     SELECT 1 FROM public.buildings b
-                     WHERE b.id = bs.building_id AND b.synthetic_demo_run_id = $1
-                 )
+               WHERE b.synthetic_demo_run_id = $1
+                 AND (sr.request_id IS DISTINCT FROM $1 OR sr.simulation_mode <> 'floor')
                UNION ALL
-               SELECT 1
-               FROM public.simulation_floor_states fs
+               SELECT 1 FROM public.simulation_building_results br
+               JOIN public.buildings b ON b.id = br.building_id
+               JOIN public.simulation_runs sr ON sr.id = br.simulation_id
+               WHERE b.synthetic_demo_run_id = $1
+                 AND (sr.request_id IS DISTINCT FROM $1 OR sr.simulation_mode <> 'floor')
+               -- The run-owned floor simulation must not mix in non-owned buildings/floors.
+               UNION ALL
+               SELECT 1 FROM public.simulation_building_states bs
+               JOIN public.simulation_runs sr ON sr.id = bs.simulation_id
+               WHERE sr.request_id = $1 AND sr.simulation_mode = 'floor'
+                 AND NOT EXISTS (SELECT 1 FROM public.buildings b
+                                 WHERE b.id = bs.building_id AND b.synthetic_demo_run_id = $1)
+               UNION ALL
+               SELECT 1 FROM public.simulation_building_results br
+               JOIN public.simulation_runs sr ON sr.id = br.simulation_id
+               WHERE sr.request_id = $1 AND sr.simulation_mode = 'floor'
+                 AND NOT EXISTS (SELECT 1 FROM public.buildings b
+                                 WHERE b.id = br.building_id AND b.synthetic_demo_run_id = $1)
+               UNION ALL
+               SELECT 1 FROM public.simulation_floor_states fs
                JOIN public.simulation_runs sr ON sr.id = fs.simulation_id
-               WHERE sr.request_id = $1
-                 AND sr.simulation_mode = 'floor'
-                 AND NOT EXISTS (
-                     SELECT 1
-                     FROM public.floors f
-                     JOIN public.buildings b ON b.id = f.building_id
-                     WHERE f.id = fs.floor_id AND b.synthetic_demo_run_id = $1
-                 )
+               WHERE sr.request_id = $1 AND sr.simulation_mode = 'floor'
+                 AND NOT EXISTS (SELECT 1 FROM public.floors f
+                                 JOIN public.buildings b ON b.id = f.building_id
+                                 WHERE f.id = fs.floor_id AND b.synthetic_demo_run_id = $1)
+               UNION ALL
+               SELECT 1 FROM public.simulation_floor_results fr
+               JOIN public.simulation_runs sr ON sr.id = fr.simulation_id
+               WHERE sr.request_id = $1 AND sr.simulation_mode = 'floor'
+                 AND NOT EXISTS (SELECT 1 FROM public.floors f
+                                 JOIN public.buildings b ON b.id = f.building_id
+                                 WHERE f.id = fr.floor_id AND b.synthetic_demo_run_id = $1)
            )"#,
     )
     .bind(run_id)
