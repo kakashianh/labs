@@ -1891,3 +1891,133 @@ Phiên Browser MCP bị pause nên agent không tự chạy được; **user đ�
 - `origin/project/3D-map-medical`: `9429292..2c1f017` — merge commit `2c1f017` (gồm `5fec796` feature, `c20ee6e` docs, `bbceb73` chore LF/.gitattributes).
 - `origin/feature/p3-02h-floor-run-ui`: nhánh mới đã push (lưu lại lịch sử feature).
 - README.md có 1 dòng note do bạn tự thêm (uuid run demo) — **không commit**, vẫn ở working tree.
+
+---
+
+# [ĐANG KIỂM TRA — chưa sửa code] "Infection ratio chưa tô màu" — phân tích tĩnh
+
+## 1. Dữ liệu API kiểm chứng là ĐỦ (không phải lỗi dữ liệu)
+
+Run `6df92bfe-b7a3-4514-9820-81cf1fd1ee22`, step 4, building `fefd78bb-…`:
+- `risk-results`: `infection_ratio = 0.2311`, `risk_level = high`, `population 9`, `infected 2.0796` ✓
+- `results`: S/I/R đầy đủ ✓
+
+## 2. Code path tô màu ratio (CesiumViewer.tsx `riskFillFor`, dòng ~553)
+
+- `spatialMetric === 'infection_ratio'` → `Cesium.Color.fromHsl(0.62 * (1 - ratio), 0.82, 0.5, 0.78)`.
+- Với ratio 0.231 → hue 0.477 → **màu xanh lục/teal (~#17efcb)** — đúng theo legend "Blue = lower · Red = higher" (0% = xanh dương, 100% = đỏ, 23% nằm giữa = xanh lá).
+- Effect deps có `spatialMetric` → đổi select phải chạy lại; viewer KHÔNG dùng `requestRenderMode` → material đổi là tự vẽ lại.
+- `getBuildingDisplayRisk(item)` yêu cầu `item.result` khác null — `/results` có data cho building này ✓.
+
+## 3. Kết luận tĩnh: code NÊN tô màu xanh lá ở 23% — cần runtime để chốt vì sao bạn thấy không
+
+3 khả năng còn nghi: (a) checkbox "Building thematic layer" đang tắt → `riskFillFor` trả null → màu default; (b) màu xanh lá ở 23% bị hiểu là "không tô" trong khi thật ra có tô (mông đợi xanh→đỏ ngay); (c) một nhánh runtime nào chưa thấy. Chưa kết luận — cần xem trang thật.
+
+## 4. Blocker
+
+Browser MCP đang ở trạng thái paused → **bạn bấm Resume trong popup của Browser MCP trên Chrome** để mình load run `6df92bfe-…`, bật Infection ratio, đọc màu `entity.polygon.material` bằng JS và chụp màn hình đối chiếu.
+
+**Trạng thái: blocked — chờ bạn Resume Browser MCP; chưa sửa code gì (đúng yêu cầu).**
+
+---
+
+# Đã thay Browser MCP bằng Playwright MCP
+
+## Đã làm
+
+1. **Xoá Browser MCP:** `npx free-pi-cli mcp remove browser` → removed khỏi `C:\Users\Admin\.free-pi\agent\mcp.json`.
+2. **Cài Playwright MCP (Microsoft, `@playwright/mcp`):** `npx free-pi-cli mcp add playwright -- npx -y @playwright/mcp@latest` → ghi vào global config.
+3. **Verify:** `free-pi-cli mcp list` → **`playwright: connected, 25 tools`** — gồm `browser_navigate`, `browser_snapshot`, `browser_click`, `browser_take_screenshot`, `browser_wait_for`, `browser_evaluate`, `browser_fill_form`, `browser_console_messages`… đủ để điều khiển trình duyệt và chụp bằng chứng (mạnh hơn Browser MCP: có wait_for + snapshot accessibility tree).
+
+## Còn 1 bước của bạn
+
+Phiên hiện tại bắt đầu trước khi thêm server nên tool Playwright chưa nạp — **gõ `/reload` trong ô nhập của Freepi**, sau đó mình tiếp tục kiểm tra vụ "Infection ratio chưa tô màu" (load run `6df92bfe-…`, bật Infection ratio, đọc màu polygon + chụp màn hình).
+
+**Trạng thái: XONG cài đặt Playwright MCP + xoá Browser MCP; chờ bạn /reload để dùng tool mới.**
+
+---
+
+# Kiểm tra "footprint có hiện màu theo mức nguy hiểm không?" — CÓ tô màu, nhưng infection-ratio bị Cesium render LỆCH MÀU (chưa sửa code, đúng yêu cầu)
+
+*Kiểm chứng bằng Playwright MCP mới (điều khiển Chrome thật), app ở `localhost:5173`, run `6df92bfe-…` (building `fefd78bb-…`, population 9, I0=2, R0=1).*
+
+## 1. Màu material được gán ĐÚNG (verify bằng JS trong trang)
+
+| Mode | Material của `fefd78bb` (đọc trực tiếp `polygon.material.color`) | Đúng logic code? |
+|---|---|---|
+| Risk level (mặc định) | `rgba(239,68,68,0.82)` = `#ef4444` → đỏ | ✅ risk high |
+| Infection ratio | `rgba(23,232,210,0.78)` = teal | ✅ = `fromHsl(0.62×(1−0.231), 0.82, 0.5, 0.78)` |
+
+386 building còn lại màu xám `rgba(148,163,184,0.55)` — **đúng**, vì run này chỉ có dữ liệu 1 building (unclassified).
+
+## 2. Fill render thật (verify bằng pixel, không đoán mắt)
+
+- **Hide-test:** ẩn entity `fefd78bb` → shape màu biến mất khỏi màn hình → shape đó chính là footprint của nó ✅
+- **Force-red test:** gán đỏ thuần (255,0,0) → framebuffer render `(231,24,69)` — đỏ giữ được hue ✅
+- **Force-teal test:** gán đúng màu app tính `(23,232,210,0.78)` → framebuffer render **`(83,173,204)`** = **xanh da trời**, không phải xanh lục ✅❌
+- **Đọc trực tiếp framebuffer** (getImageData sau render, không qua screenshot): building render **`rgb(63,191,220)`** — sky-blue. Hue dịch từ 172° (teal) → ~197° (cyan-blue).
+
+## 3. Kết luận: đây là nguyên nhân bạn thấy "chưa tô màu"
+
+- **Màu CÓ được tô** — nhưng ở ratio ~23%, màu teal-lục mà code tính bị pipeline render của **Cesium 1.147** bẻ thành **xanh da trời nhạt**. Theo legend "Blue = lower · Red = higher", xanh dương = mức THẤP → bạn nhìn thấy building "xanh nhạt như không có gì" thay vì màu cảnh báo → cảm giác "chưa tô màu được".
+- Yếu tố phụ: run này chỉ 1/387 building có dữ liệu — ở zoom toàn cảnh màu chỉ chiếm vài pixel giữa rừng footprint xám, phải zoom sát mới thấy.
+- Đã loại trừ: dữ liệu API (ratio 0.231 đúng), React effect (deps có `spatialMetric`, material đúng), lighting (`scene.light.intensity` 1 vs 2 cho pixel Y NHÙ), post-processing (không có stage nào), screenshot pipeline (đọc trực tiếp framebuffer vẫn lệch). Nghi vấn còn lại nằm trong đường render per-instance color của Cesium 1.147 entity polygon.
+
+## 4. Bằng chứng lưu tại thư mục screenshots của dự án (`.freepi/screenshots/`)
+
+`ratio-mode-overview.png` (toàn cảnh), `ratio-mode-closeup2.png` (zoom sát: footprint teal + building đang chọn màu cam), `diag-force-red/teal.png`, `diag-grad-*.png`, `diag-hide-fefd.png`, `diag-int1/2.png`, `diag-pure-*.png`.
+
+*Lưu ý: phiên diagnostic đã đổi time-step/màu runtime trong tab Chrome mà Playwright điều khiển + di chuyển camera — reload trang là về trạng thái sạch; repo không đổi file code nào.*
+
+## 5. Đề xuất sửa (CHƯA làm — chờ bạn duyệt)
+
+1. **Phương án A (đơn giản, khuyên dùng):** đổi infection-ratio gradient liên tục (HSL) sang **palette rời theo bucket** giống risk_level (xanh/cam/đỏ + xanh dương nhạt cho ~0%) — các màu này render giữ được hue (đỏ test ✅), nhìn nhất quán với legend.
+2. **Phương án B:** pre-compensate màu trước khi gán (đảo ngược phép biến đổi của Cesium, hiệu chuẩn thực nghiệm theo từng kênh) — giữ gradient mượt nhưng hacky, phụ thuộc version Cesium.
+3. **Phương án C:** tra known-issue/upgrade Cesium 1.147 về per-instance color/sRGB rendering rồi quyết.
+
+**Trạng thái: ĐÃ KIỂM TRA XONG — footprint CÓ tô màu; gốc vấn đề là Cesium 1.147 render infection-ratio gradient bị lệch hue về xanh dương + run chỉ có 1/387 building có dữ liệu. Chưa sửa code; chờ bạn chọn phương án A/B/C.**
+
+---
+
+# Đã áp dụng phương án A (palette rời theo bucket) trên branch mới + trả lời câu hỏi "nhiều footprint kề nhau có hiện màu cùng lúc không?"
+
+## 1. Sửa lỗi (phương án A) — branch `fix/infection-ratio-palette`, commit `417756a`
+
+- **File mới `frontend/src/services/risk-colors.ts`:** helper thuần `ratioBucketFor` + `ratioBucketStyle` — chia infection ratio thành 4 bucket theo ngưỡng của run (risk-v1 snapshot: `risk_low_max` / `risk_medium_max`):
+  | Bucket | Màu | Alpha | Ý nghĩa |
+  |---|---|---|---|
+  | none | `#3b82f6` xanh dương | 0.55 | ratio 0 (giữ đầu "Blue = lower" của legend cũ) |
+  | low | `#22c55e` xanh lá | 0.72 | > 0% → ngưỡng thấp |
+  | medium | `#f59e0b` cam | 0.78 | ngưỡng thấp → ngưỡng trung bình |
+  | high | `#ef4444` đỏ | 0.82 | trên ngưỡng trung bình |
+  null/NaN/âm → none; >1 → high. Dùng cùng màu với risk_level vì các hue này đã được chứng minh render giữ được (đỏ test ✅ ở phần trước).
+- **`CesiumViewer.tsx`:** nhánh `infection_ratio` trong `riskFillFor` bỏ `fromHsl(...)` liên tục, gọi `ratioBucketStyle(...)` + `fromCssColorString().withAlpha()` (LOD3 tint dùng chung hàm nên tự nhất quán).
+- **`SpatialSimulationControls.tsx`:** legend ratio thay thanh gradient bằng 4 ô màu bucket + dòng nhỏ in ngưỡng thực tế của run (`low ≤ x% · medium ≤ y% · Source · version`).
+- **`risk-colors.test.ts`:** 5 test mới (bucket theo ngưỡng, an toàn null/NaN/out-of-range, style, thứ tự legend, ngưỡng tuỳ chỉnh). **Tổng 64/64 pass, lint 0 error, build ok.**
+
+## 2. Verify trên browser (Playwright, Vite dev `localhost:5173`)
+
+Tạo run mới **`c3522994-a4cc-4083-b9e3-de75a4599439`** với **5 building kề nhau** quanh `fefd78bb`, seed khác nhau:
+
+| Building | N / I / R | Ratio | Bucket kỳ vọng | Material thực tế | Pixel framebuffer |
+|---|---|---|---|---|---|
+| `fefd78bb` | 9 / 2 / 0 | 22.2% | high → đỏ | `rgba(239,68,68)` ✅ | `(216,86,127)` đỏ hồng ✅ |
+| `515149b9` | 12 / 1 / 0 | 8.3% | medium → cam | `rgba(245,158,11)` ✅ | `(214,145,28)` cam ✅ |
+| `2b571a7b` | 30 / 1 / 0 | 3.3% | low → xanh lá | `rgba(34,197,94)` ✅ | `(72,178,97)` xanh lá ✅ |
+| `5cafe43a` | 10 / 0 / 0 | 0% | none → xanh dương | `rgba(59,130,246)` ✅ | `(96,116,173)` xanh dương ✅ |
+| `c138af42` | 8 / 0 / 1 | 0% | none → xanh dương | `rgba(59,130,246)` ✅ | `(91,130,186)` xanh dương ✅ |
+
+Ảnh chụp: `palette-verify.png` (gốc project) — thấy rõ **4 màu khác nhau cùng lúc** trên các footprint kề nhau; không còn hiện tượng bị bẻ thành xanh da trời.
+
+## 3. Trả lời câu hỏi: "nhiều footprint cạnh nhau demo có thể hiện màu đỏ – xanh cùng lúc không, hay chỉ show được 1 footprint?"
+
+**CÓ — hiển thị được nhiều màu khác nhau cùng lúc**, và đã chứng minh bằng run `c3522994…` ở trên (đỏ + cam + xanh lá + xanh dương trên 5 footprint kề nhau).
+
+- **Lý do các run demo trước chỉ thấy 1 footprint màu:** KHÔNG phải giới hạn kỹ thuật của renderer, mà là **dữ liệu**: (1) các run cũ chỉ được tạo với 1 building được chọn, (2) chỉ building có population snapshot đã verify mới đủ điều kiện — 386 building còn lại không có snapshot nên bị loại ("unclassified", xám). Một run có thể chứa tối đa 500 building, mỗi building có ratio riêng → màu riêng.
+- **Muốn demo nhiều màu:** chọn nhiều building kề nhau (nút "Chọn building trên bản đồ"), nhập population + seed khác nhau cho từng building (fieldset riêng từng building), khởi tạo & chạy — mỗi building sẽ có bucket màu theo ratio của nó.
+
+## 4. Phát hiện phụ trong lúc verify (chưa sửa — chờ duyệt)
+
+Sau khi bấm "Khởi tạo & chạy mô phỏng", các building vừa chọn vẫn được tô **tím `#a78bfa` (màu launch-selected)** che mất màu risk/ratio cho tới khi bấm "Bỏ chọn". Đề xuất follow-up nhỏ: sau khi run tạo thành công thì tự clear selection để màu kết quả hiện ngay (cần bạn duyệt rồi mới làm).
+
+**Trạng thái: XONG phương án A trên branch `fix/infection-ratio-palette` (commit `417756a`) + verify bằng run 5-building `c3522994…` (4 màu cùng lúc, pixel đúng). Chưa merge — chờ bạn test UI rồi xác nhận.**
