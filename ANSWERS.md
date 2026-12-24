@@ -1885,3 +1885,9 @@ Phiên Browser MCP bị pause nên agent không tự chạy được; **user đ�
 - Floor mode vẫn là baseline local-only (không lây giữa tầng/building) — đúng P3-02D.
 
 **Trạng thái: XONG P3-02H — code + test + merge + push; chờ user kiểm tra lại sau merge nếu muốn.**
+
+## 6. Đã push (append sau merge)
+
+- `origin/project/3D-map-medical`: `9429292..2c1f017` — merge commit `2c1f017` (gồm `5fec796` feature, `c20ee6e` docs, `bbceb73` chore LF/.gitattributes).
+- `origin/feature/p3-02h-floor-run-ui`: nhánh mới đã push (lưu lại lịch sử feature).
+- README.md có 1 dòng note do bạn tự thêm (uuid run demo) — **không commit**, vẫn ở working tree.
