@@ -1,0 +1,4 @@
+# Migration SQL phải luôn LF: sqlx nhúng checksum (SHA-384) theo nguyên byte file
+# lúc compile. Nếu file ra CRLF trên Windows (core.autocrlf=true) mà DB đã apply
+# bản LF (build CI), backend sẽ fail "migration ... has been modified" khi start.
+backend/src/db/migrations/*.sql text eol=lf
