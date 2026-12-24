@@ -10,6 +10,7 @@ import type { Building } from '../../types/gis'
 import SpatialSimulationControls, { type SpatialColorMetric } from '../simulation/SpatialSimulationControls'
 import FloorExplorerPanel from '../simulation/FloorExplorerPanel'
 import { getBuildingDisplayRisk, type SpatialSimulationFrame } from '../../services/spatial-simulation.ts'
+import { ratioBucketStyle } from '../../services/risk-colors.ts'
 import {
   getFloorDemoColor,
   resolveFloorPick,
@@ -550,9 +551,12 @@ export default function CesiumViewer() {
           default: return Cesium.Color.fromCssColorString('#94a3b8').withAlpha(0.55)
         }
       }
+      // P3-02H fix: discrete buckets instead of a continuous HSL gradient —
+      // Cesium 1.147 hue-shifts the continuous colors (teal → sky-blue in the
+      // framebuffer), which read as "uncolored"; these palette hues survive.
       if (item.risk.infection_ratio !== null) {
-        const ratio = Math.max(0, Math.min(1, item.risk.infection_ratio))
-        return Cesium.Color.fromHsl(0.62 * (1 - ratio), 0.82, 0.5, 0.78)
+        const style = ratioBucketStyle(item.risk.infection_ratio, spatialFrame.thresholds)
+        return Cesium.Color.fromCssColorString(style.cssColor).withAlpha(style.alpha)
       }
       return null
     }

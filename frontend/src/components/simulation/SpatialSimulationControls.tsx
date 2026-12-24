@@ -6,6 +6,7 @@ import {
   type SpatialSimulationFrame,
   type SpatialSimulationSummary,
 } from '../../services/spatial-simulation.ts'
+import { RATIO_BUCKET_LEGEND } from '../../services/risk-colors.ts'
 
 export type SpatialColorMetric = 'risk_level' | 'infection_ratio'
 
@@ -246,9 +247,17 @@ export default function SpatialSimulationControls({
               </>
             ) : (
               <>
-                <div className="spatial-ratio-gradient" />
-                <div className="spatial-risk-legend-item">Blue = lower ratio · Red = higher ratio</div>
+                {RATIO_BUCKET_LEGEND.map((item) => (
+                  <div key={item.bucket} className="spatial-risk-legend-item">
+                    <i className="spatial-risk-swatch" style={{ background: item.cssColor }} /> {item.label}
+                  </div>
+                ))}
                 <div className="spatial-risk-legend-item"><i className="spatial-risk-swatch" style={{ background: '#94a3b8' }} /> Unclassified / no data</div>
+                {frame && (
+                  <small>
+                    Ngưỡng: low ≤ {formatNumber(frame.thresholds.risk_low_max * 100)}% · medium ≤ {formatNumber(frame.thresholds.risk_medium_max * 100)}% · Source: {frame.thresholds.source} · {frame.thresholds.version}
+                  </small>
+                )}
               </>
             )}
           </section>
