@@ -86,18 +86,34 @@ curl -sS -X POST "$API/api/v1/buildings/5e372bf2-7abd-4ecc-b830-e64101a69f3f/flo
 
 ## P3-02G synthetic floor demo fixture
 
-`floor-synthetic-demo.json` is a separate, opt-in local/demo fixture:
+`floor-synthetic-demo.json` contains only the fictional floor/population template. It deliberately contains **no building IDs**. Never attach its data to an existing OSM building.
 
-- 2 AOI building footprints, 3 floors each; synthetic building totals are 40 and 30 (floor totals match exactly).
-- The values were generated from scratch with seed `20261223`; `source_type` is `other` and the provenance begins with `SYNTHETIC:`.
-- These are fictional teaching/demo values, not measured occupancy, census data, or epidemiological observations. They are not inferred from footprints, height, floor area, or LOD3.
-- Do not import this fixture into production/Neon or use it for research claims. Use a local/dev database only and review the API's snapshot verification workflow as a demo-fixture review, not real-world validation.
-- Initial infected/recovered seeds are intentionally supplied at simulation initialization, not represented as observed case data in this import fixture.
+### Neon-only demo flow
 
-Import only after confirming the API points to a local/dev database:
+The protected backend route creates, in one database transaction:
+
+- One synthetic region with a schematic PostGIS boundary.
+- Two synthetic buildings with `osm_type = 'synthetic'`, NULL OSM IDs, and external IDs scoped to `synthetic:p3-02g:<run-id>:`.
+- Three floors and version-1 population snapshots per building.
+- Explicit `SYNTHETIC:P3-02G:<run-id>` provenance. Snapshots remain `unverified` in storage. The floor readiness/initializer path permits them only as a synthetic demo fixture when the building has a matching `synthetic_demo_run_id` and every snapshot has the exact run-scoped provenance. This does not mark synthetic values as real-world verified population.
+
+The migration adds a separate synthetic identity type and a run registry. Existing `way`/`relation` rows remain valid and are not rewritten. Provisioning is disabled unless the deployed API has a `P3_02G_PROVISIONING_TOKEN` secret of at least 32 characters. The token must be supplied only to a trusted one-off runner and must never be put in frontend code, browser storage, or a public environment variable.
+
+The runner has no database connection and requires only a deployed HTTPS API URL, a stable run UUID, the synthetic center coordinates, and the provisioning token. The backend is the canonical source for the two demo population profiles; the JSON file is a fixture manifest, and the runner compares every returned floor population against it (not merely the building total). A changed manifest fails closed until the backend profile is deliberately updated too. Reuse the same run UUID to retry provisioning; reusing it with a different provisioning payload returns HTTP 409. On idempotent replay, the API checks all six floors and version-1 snapshots for exact population, unverified status, and run-scoped provenance before returning success. Region, buildings, floors, and population snapshots commit atomically. The simulation initialization request uses the same run UUID as its idempotency key and skips a simulation run that is already completed.
+
+Example environment for a trusted runner process (do not commit these values):
 
 ```bash
-curl -sS -X POST "$API/api/v1/floors/import" \
-  -H 'content-type: application/json' \
-  --data @data/floors/floor-synthetic-demo.json
+API_BASE_URL=https://<deployed-api-host>
+P3_02G_PROVISIONING_TOKEN=<deployment-secret>
+P3_02G_RUN_ID=<stable-uuid-for-this-demo>
+P3_02G_CENTER_LONGITUDE=<schematic-longitude>
+P3_02G_CENTER_LATITUDE=<schematic-latitude>
+node scripts/demo/run_floor_synthetic_demo.mjs
 ```
+
+The center coordinates only place schematic demo geometry; they are not copied from or linked to real building records. The runner refuses localhost and non-HTTPS endpoints and does not read `DATABASE_URL`.
+
+**Safety:** do not execute the runner until the migration has been deployed to the existing Neon `production` branch and the API deployment has the secret configured. No new Neon branch/database is required. An opt-in cleanup endpoint is available at `DELETE /api/v1/internal/p3-02g/synthetic-demo/runs/<run-id>`, protected by the same secret. It deletes only the exact run's floor simulation, snapshots, floors, buildings, run registry, and synthetic region in one transaction. It refuses cleanup if any simulation state or result references the run's synthetic buildings/floors from outside the owned floor simulation, or if the owned simulation contains non-owned buildings/floors. Never call cleanup for a run that should be retained.
+
+The deterministic initial infection seed is two persons on the first floor of the first building; all other floors start with zero infected and recovered. The script prints the resulting `simulation_id` for loading in the frontend. These values are fictional teaching data, not measured occupancy, census data, or epidemiological observations.

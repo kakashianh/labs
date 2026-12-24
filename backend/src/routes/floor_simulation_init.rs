@@ -92,6 +92,7 @@ struct FloorLookupRow {
     population_version: Option<i32>,
     population: Option<i32>,
     verification_status: Option<String>,
+    snapshot_source_reference: Option<String>,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -210,15 +211,23 @@ async fn create_floor_states(
     buildings.sort_by_key(|item| item.building_id);
 
     for building in buildings {
+        let synthetic_run_id: Option<Uuid> = sqlx::query_scalar(
+            "SELECT synthetic_demo_run_id FROM public.buildings WHERE id = $1",
+        )
+        .bind(building.building_id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .flatten();
         let rows: Vec<FloorLookupRow> = sqlx::query_as(
             r#"SELECT f.id AS floor_id,
                       s.id AS snapshot_id,
                       s.version AS population_version,
                       s.population,
-                      s.verification_status
+                      s.verification_status,
+                      s.source_reference AS snapshot_source_reference
                FROM public.floors f
                LEFT JOIN LATERAL (
-                   SELECT id, version, population, verification_status
+                   SELECT id, version, population, verification_status, source_reference
                    FROM public.floor_population_snapshots
                    WHERE floor_id = f.id
                    ORDER BY version DESC
@@ -263,12 +272,27 @@ async fn create_floor_states(
             )));
         }
 
+        let expected_synthetic_source = synthetic_run_id
+            .map(|run_id| format!("SYNTHETIC:P3-02G:{run_id}"));
         let entries: Vec<FloorPopulationEntry> = rows
             .iter()
-            .map(|row| FloorPopulationEntry {
-                floor_id: row.floor_id,
-                population: row.population,
-                verification_status: row.verification_status.clone(),
+            .map(|row| {
+                let is_run_scoped_synthetic_snapshot = expected_synthetic_source.as_deref()
+                    .is_some_and(|source| {
+                        row.verification_status.as_deref() == Some("unverified")
+                            && row.snapshot_source_reference.as_deref() == Some(source)
+                    });
+                FloorPopulationEntry {
+                    floor_id: row.floor_id,
+                    population: row.population,
+                    // This is an in-memory readiness allowance only. The persisted
+                    // snapshot remains unverified and the run-scoped source is checked.
+                    verification_status: if is_run_scoped_synthetic_snapshot {
+                        Some("verified".to_string())
+                    } else {
+                        row.verification_status.clone()
+                    },
+                }
             })
             .collect();
         let readiness = evaluate_floor_readiness(building.population, &entries)
@@ -298,11 +322,15 @@ async fn create_floor_states(
                     building.building_id, row.floor_id
                 ))
             })?;
-            if row.population_version.is_none()
-                || row.verification_status.as_deref() != Some("verified")
-            {
+            let snapshot_is_eligible = row.population_version.is_some()
+                && match expected_synthetic_source.as_deref() {
+                    Some(source) => row.verification_status.as_deref() == Some("unverified")
+                        && row.snapshot_source_reference.as_deref() == Some(source),
+                    None => row.verification_status.as_deref() == Some("verified"),
+                };
+            if !snapshot_is_eligible {
                 return Err(AppError::BadRequest(format!(
-                    "building {} floor {} latest snapshot is not verified",
+                    "building {} floor {} latest snapshot is neither verified real data nor a run-scoped synthetic fixture",
                     building.building_id, row.floor_id
                 )));
             }

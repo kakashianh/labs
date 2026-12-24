@@ -183,6 +183,16 @@ export default function FloorExplorerPanel({
                 Step {timeStep} · t = {formatNumber(simulation.time)} · {simulationId}
               </p>
 
+              <section className="floor-demo-legend" aria-label="Chú giải màu tầng trong demo">
+                <strong>Màu 3D theo I/N · ngưỡng demo</strong>
+                <span><i className="floor-demo-swatch is-green" /> 0% · không có ca nhiễm</span>
+                <span><i className="floor-demo-swatch is-yellow" /> trên 0% đến dưới 5%</span>
+                <span><i className="floor-demo-swatch is-orange" /> 5% đến dưới 15%</span>
+                <span><i className="floor-demo-swatch is-red" /> từ 15% trở lên</span>
+                <span><i className="floor-demo-swatch is-unclassified" /> N = 0 / không phân loại</span>
+                <p>Khối tầng là hình học sơ đồ, 3 m/tầng chỉ là ước lượng hiển thị; màu không phải ngưỡng y tế.</p>
+              </section>
+
               {listLoading && <p className="spatial-loading">Đang tải danh sách tầng…</p>}
               {listError && (
                 <p className="spatial-error" role="alert">

@@ -189,6 +189,8 @@ pub struct ValidateFloorPopulationResponse {
     pub building_population: f64,
     pub population_matches: bool,
     pub floor_mode_eligible: bool,
+    /// Distinguishes real reviewed population from run-scoped synthetic fixture readiness.
+    pub readiness_basis: &'static str,
     pub reasons: Vec<&'static str>,
     pub missing_snapshot_floor_ids: Vec<Uuid>,
     pub unverified_floor_ids: Vec<Uuid>,
@@ -503,6 +505,20 @@ pub async fn verify_floor_snapshot(
     let Some(current) = current else {
         return Err(AppError::NotFound);
     };
+    let synthetic_run_id: Option<Uuid> = sqlx::query_scalar(
+        r#"SELECT b.synthetic_demo_run_id
+           FROM public.floors f
+           JOIN public.buildings b ON b.id = f.building_id
+           WHERE f.id = $1"#,
+    )
+    .bind(floor_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if synthetic_run_id.is_some() {
+        return Err(AppError::Conflict(
+            "synthetic demo snapshots intentionally remain unverified; their readiness is scoped to the demo run".into(),
+        ));
+    }
 
     if current != target && current != "unverified" {
         return Err(AppError::Conflict(format!(
@@ -548,8 +564,29 @@ pub async fn validate_building_floor_population(
         payload.map_err(|_| AppError::BadRequest("invalid JSON request body".into()))?;
     ensure_building_exists(&state.db, building_id).await?;
 
+    let synthetic_run_id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT synthetic_demo_run_id FROM public.buildings WHERE id = $1",
+    )
+    .bind(building_id)
+    .fetch_one(&state.db)
+    .await?;
     let rows = fetch_floor_rows(&state.db, building_id).await?;
-    let entries = entries_from_rows(&rows);
+    let mut entries = entries_from_rows(&rows);
+    let readiness_basis = if let Some(run_id) = synthetic_run_id {
+        let expected_source = format!("SYNTHETIC:P3-02G:{run_id}");
+        for (entry, row) in entries.iter_mut().zip(&rows) {
+            // A synthetic fixture is eligible only when its snapshot remains unverified
+            // and carries the exact run-scoped provenance. Never rewrite DB verification.
+            if row.verification_status.as_deref() == Some("unverified")
+                && row.population_source_reference.as_deref() == Some(expected_source.as_str())
+            {
+                entry.verification_status = Some("verified".to_string());
+            }
+        }
+        "synthetic_demo_fixture"
+    } else {
+        "verified_population"
+    };
     let readiness = evaluate_floor_readiness(request.population, &entries)
         .map_err(|error| AppError::BadRequest(error.to_string()))?;
 
@@ -562,6 +599,7 @@ pub async fn validate_building_floor_population(
         building_population: request.population,
         population_matches: readiness.population_matches,
         floor_mode_eligible: readiness.floor_mode_eligible,
+        readiness_basis,
         reasons: readiness.reasons,
         missing_snapshot_floor_ids: readiness.coverage.missing_snapshot_floor_ids,
         unverified_floor_ids: readiness.coverage.unverified_floor_ids,
