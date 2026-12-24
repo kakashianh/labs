@@ -4,6 +4,9 @@ import {
   type SpatialLaunchBuildingInput,
   type SpatialSirRunConfig,
 } from '../../services/spatial-simulation-launch.ts'
+import FloorRunForm from './FloorRunForm.tsx'
+
+export type SimulationLaunchMode = 'building' | 'floor'
 
 interface SpatialSimulationLaunchProps {
   selectedBuildingIds: string[]
@@ -34,6 +37,7 @@ export default function SpatialSimulationLaunch({
   onRunCreated,
   disabled = false,
 }: SpatialSimulationLaunchProps) {
+  const [mode, setMode] = useState<SimulationLaunchMode>('building')
   const [drafts, setDrafts] = useState<Record<string, BuildingDraft>>({})
   const [config, setConfig] = useState<SpatialSirRunConfig>({
     radius_m: 100,
@@ -109,7 +113,29 @@ export default function SpatialSimulationLaunch({
   return (
     <section className="spatial-launch" aria-label="Khởi tạo spatial SIR mới">
       <h3>Tạo mô phỏng mới</h3>
-      <p>Chọn building trực tiếp trên bản đồ, sau đó nhập dân số và trạng thái S/I/R ban đầu.</p>
+      {mode === 'building'
+        ? <p>Chọn building trực tiếp trên bản đồ, sau đó nhập dân số và trạng thái S/I/R ban đầu.</p>
+        : <p>Floor mode: dân số theo tầng từ snapshot đã verify; bạn nhập ca nhiễm ban đầu từng tầng.</p>}
+      <div className="spatial-launch-mode" role="tablist" aria-label="Chọn chế độ mô phỏng">
+        <button
+          type="button"
+          className={mode === 'building' ? 'is-active' : ''}
+          aria-pressed={mode === 'building'}
+          onClick={() => setMode('building')}
+          disabled={disabled || submitting}
+        >
+          Building mode
+        </button>
+        <button
+          type="button"
+          className={mode === 'floor' ? 'is-active' : ''}
+          aria-pressed={mode === 'floor'}
+          onClick={() => setMode('floor')}
+          disabled={disabled || submitting}
+        >
+          Floor mode
+        </button>
+      </div>
       <div className="spatial-launch-actions">
         <button
           type="button"
@@ -131,7 +157,15 @@ export default function SpatialSimulationLaunch({
       {selectionMode && <small className="spatial-launch-hint">Click các footprint trên bản đồ để thêm/bỏ building khỏi danh sách.</small>}
       <div className="spatial-launch-count">{selectedBuildingIds.length} building được chọn</div>
 
-      {selectedBuildingIds.map((id) => {
+      {mode === 'floor' && (
+        <FloorRunForm
+          selectedBuildingIds={selectedBuildingIds}
+          onRunCreated={onRunCreated}
+          disabled={disabled}
+        />
+      )}
+
+      {mode === 'building' && selectedBuildingIds.map((id) => {
         const draft = drafts[id] ?? EMPTY_DRAFT
         return (
           <fieldset className="spatial-launch-building" key={id}>
@@ -174,24 +208,28 @@ export default function SpatialSimulationLaunch({
         )
       })}
 
-      <div className="spatial-launch-config">
-        <label>Radius (m)<input type="number" min="0.01" max="5000" step="any" value={config.radius_m} onChange={(event) => updateConfig('radius_m', event.currentTarget.value)} disabled={submitting} /></label>
-        <label>Beta<input type="number" min="0" step="any" value={config.beta} onChange={(event) => updateConfig('beta', event.currentTarget.value)} disabled={submitting} /></label>
-        <label>Gamma<input type="number" min="0" step="any" value={config.gamma} onChange={(event) => updateConfig('gamma', event.currentTarget.value)} disabled={submitting} /></label>
-        <label>dt<input type="number" min="0.0001" step="any" value={config.dt} onChange={(event) => updateConfig('dt', event.currentTarget.value)} disabled={submitting} /></label>
-        <label>Steps<input type="number" min="1" step="1" value={config.steps} onChange={(event) => updateConfig('steps', event.currentTarget.value)} disabled={submitting} /></label>
-      </div>
+      {mode === 'building' && (
+        <>
+          <div className="spatial-launch-config">
+            <label>Radius (m)<input type="number" min="0.01" max="5000" step="any" value={config.radius_m} onChange={(event) => updateConfig('radius_m', event.currentTarget.value)} disabled={submitting} /></label>
+            <label>Beta<input type="number" min="0" step="any" value={config.beta} onChange={(event) => updateConfig('beta', event.currentTarget.value)} disabled={submitting} /></label>
+            <label>Gamma<input type="number" min="0" step="any" value={config.gamma} onChange={(event) => updateConfig('gamma', event.currentTarget.value)} disabled={submitting} /></label>
+            <label>dt<input type="number" min="0.0001" step="any" value={config.dt} onChange={(event) => updateConfig('dt', event.currentTarget.value)} disabled={submitting} /></label>
+            <label>Steps<input type="number" min="1" step="1" value={config.steps} onChange={(event) => updateConfig('steps', event.currentTarget.value)} disabled={submitting} /></label>
+          </div>
 
-      <button
-        type="button"
-        className="spatial-launch-submit"
-        onClick={() => void handleCreate()}
-        disabled={disabled || submitting || selectedBuildingIds.length === 0}
-      >
-        {submitting ? 'Đang khởi tạo và chạy…' : 'Khởi tạo & chạy mô phỏng'}
-      </button>
-      {error && <p className="spatial-error" role="alert">{error}</p>}
-      {createdId && <p className="spatial-launch-success">Run đã tạo: <code>{createdId}</code></p>}
+          <button
+            type="button"
+            className="spatial-launch-submit"
+            onClick={() => void handleCreate()}
+            disabled={disabled || submitting || selectedBuildingIds.length === 0}
+          >
+            {submitting ? 'Đang khởi tạo và chạy…' : 'Khởi tạo & chạy mô phỏng'}
+          </button>
+          {error && <p className="spatial-error" role="alert">{error}</p>}
+          {createdId && <p className="spatial-launch-success">Run đã tạo: <code>{createdId}</code></p>}
+        </>
+      )}
     </section>
   )
 }
