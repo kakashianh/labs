@@ -2021,3 +2021,67 @@ Tạo run mới **`c3522994-a4cc-4083-b9e3-de75a4599439`** với **5 building k�
 Sau khi bấm "Khởi tạo & chạy mô phỏng", các building vừa chọn vẫn được tô **tím `#a78bfa` (màu launch-selected)** che mất màu risk/ratio cho tới khi bấm "Bỏ chọn". Đề xuất follow-up nhỏ: sau khi run tạo thành công thì tự clear selection để màu kết quả hiện ngay (cần bạn duyệt rồi mới làm).
 
 **Trạng thái: XONG phương án A trên branch `fix/infection-ratio-palette` (commit `417756a`) + verify bằng run 5-building `c3522994…` (4 màu cùng lúc, pixel đúng). Chưa merge — chờ bạn test UI rồi xác nhận.**
+
+---
+
+# Hướng dẫn từng bước: demo nhiều footprint hiện nhiều màu cùng lúc (làm bằng tay trên UI)
+
+*Yêu cầu trước: backend docker compose đang chạy (`http://localhost:8000` khỏe) + frontend dev đang chạy (`cd frontend && npm run dev` → `http://localhost:5173`). Branch `fix/infection-ratio-palette` đã checkout (hoặc đã merge).*
+
+## Bước 0 — Mở app và panel mô phỏng
+
+1. Trình duyệt mở `http://localhost:5173`.
+2. Panel trái **"PHASE 2 · KAN-28 → Spatial SIR · 3D"** → tab/mục **"Tạo mô phỏng mới"**.
+3. Chế độ **"Building mode"** (mặc định đang chọn; Floor mode chỉ dùng cho demo theo tầng).
+
+## Bước 1 — Bật chế độ chọn building trên bản đồ
+
+4. Bấm nút **"Chọn building trên bản đồ"** → nút đổi thành trạng thái đang chọn, dòng dưới hiện "0 building được chọn".
+
+## Bước 2 — Chọn 4–5 building KỀ NHAU
+
+5. Zoom vào một dãy nhà dày đặc (gợi ý: khu demo quanh toạ độ lat `48.7631`, lon `11.4236` — nơi tôi đã demo; hoặc bất kỳ khu nào bạn thích).
+6. **Click vào từng mái/footprint** một building một — mỗi lần click:
+   - building đổi màu tím nhấp nháy (được chọn),
+   - form bên trái thêm **một fieldset riêng** với tiêu đề là ID building,
+   - dòng đếm tăng: "1 building được chọn" → "2…" → chọn đủ **4–5 building liền kề** thì dừng.
+   - Click trượt ra ngoài footprint thì không tính; zoom sát hơn nếu khó trúng.
+
+## Bước 3 — Nhập số liệu KHÁC NHAU từng building để tạo 4 màu
+
+Mỗi fieldset có 3 ô: **Population (N)**, **Initial infected (I)**, **Initial recovered (R)** — điều kiện `S + I + R = Population`. Công thức màu theo ratio `I / N` so với ngưỡng của run (mặc định low ≤ 5% · medium ≤ 15%, xem dòng nhỏ trong legend):
+
+| Bạn muốn màu | Nhập ví dụ (N / I / R) | Ratio | Bucket |
+|---|---|---|---|
+| 🔴 Đỏ (high) | 9 / 2 / 0 | 22% | trên ngưỡng trung bình |
+| 🟠 Cam (medium) | 12 / 1 / 0 | 8.3% | giữa ngưỡng thấp và trung bình |
+| 🟢 Xanh lá (low) | 30 / 1 / 0 | 3.3% | trên 0% đến ngưỡng thấp |
+| 🔵 Xanh dương (none) | 10 / 0 / 0 | 0% | không có ca nhiễm |
+
+Đây chính là bộ số tôi dùng trong run demo `c3522994-a4cc-4083-b9e3-de75a4599439`.
+
+## Bước 4 — Tham số chung và chạy
+
+7. Giữ mặc định phần chung: Radius 100 · Beta 0.3 · Gamma 0.1 · dt 0.1 · Steps 10.
+8. Bấm **"Khởi tạo & chạy mô phỏng"** → đợi dòng **"Run đã tạo: …"** (vài giây); kết quả tự load vào panel "Kết quả mô phỏng SIR".
+
+## Bước 5 — Bỏ màu tím để thấy màu kết quả (QUAN TRỌNG)
+
+9. Bấm **"Bỏ chọn"** trong panel tạo mô phỏng — nếu không bấm, các building vừa chọn còn bị tô **tím `#a78bfa`** che mất màu kết quả (đây là điểm tôi phát hiện khi verify, đã ghi ở mục trước).
+
+## Bước 6 — Đổi chế độ tô màu và xem
+
+10. Trong panel kết quả, dropdown **"Chế độ tô màu"**:
+    - **"Risk level"** (mặc định): building có ratio trên ngưỡng trung bình → đỏ; các building khác theo mức low/medium; không dữ liệu → xám.
+    - **"Infection ratio"**: hiện đủ 4 màu bucket 🔵🟢🟠🔴 như bảng trên — đây là chế độ để demo "4 màu cùng lúc".
+11. Kéo **time-step slider** trong panel kết quả để xem màu ĐỔI THEO THỜI GIAN: building đang xanh lá có thể chuyển cam → đỏ khi ratio vượt ngưỡng ở các bước sau (I lây lan theo SIR).
+12. Zoom sát vào cụm building để thấy rõ màu; ở zoom toàn cảnh footprint nhỏ nên màu khó phân biệt.
+
+## Mẹo nhanh
+
+- **Xem lại demo có sẵn:** nhập `c3522994-a4cc-4083-b9e3-de75a4599439` vào ô **Simulation ID** → bấm **"Tải run"** → đổi chế độ tô màu "Infection ratio" → thấy ngay 4 màu.
+- **Muốn thêm màu:** chạy lại với bộ seed khác (ví dụ thêm building N=20/I=1 → 5% rơi đúng biên low).
+- **Building xám (unclassified):** là building không nằm trong run — bình thường, không phải lỗi.
+- Nếu sau khi chạy màu tím không mất dù đã bấm "Bỏ chọn": reload trang rồi tải lại run bằng Simulation ID (bước 11) — màu kết quả vẫn giữ vì nằm trong dữ liệu run.
+
+**Trạng thái: XONG hướng dẫn 6 bước demo multi-color footprint (kèm run mẫu `c3522994…` để tải lại xem ngay).**
