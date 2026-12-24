@@ -556,7 +556,7 @@ export default function CesiumViewer() {
     }
 
     for (const entity of dataSource.entities.values) {
-      if (!entity.polygon) continue
+      if (!entity || !entity.polygon) continue
       const propertyId = entity.properties?.buildingId?.getValue(Cesium.JulianDate.now())
       const buildingId = typeof propertyId === 'string' ? propertyId : entity.id
       const item = byBuildingId.get(buildingId)
@@ -573,6 +573,7 @@ export default function CesiumViewer() {
     // lên LOD3 model. Model nạp xong sau effect này sẽ được tô nhờ dep
     // lodModelCount.
     for (const model of lodModelsRef.current) {
+      if (!model || model.isDestroyed()) continue
       const buildingId = typeof model.id === 'string' ? model.id : null
       if (!buildingId) continue
       const item = byBuildingId.get(buildingId)

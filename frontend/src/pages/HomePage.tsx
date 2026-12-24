@@ -126,14 +126,19 @@ export default function HomePage() {
                 min={field.min}
                 max={field.max}
                 step={field.step}
-                value={formValues[field.key]}
+                value={formValues[field.key] ?? ''}
                 required
-                onChange={(event) =>
+                onChange={(event) => {
+                  // Read the value synchronously: React nulls event.currentTarget
+                  // right after this handler returns, and a setState updater runs
+                  // later (during render), so reading it inside the updater would
+                  // always yield '' and wipe every keystroke.
+                  const nextValue = event.currentTarget.value
                   setFormValues((current) => ({
-                    ...current,
-                    [field.key]: event.currentTarget.value,
+                    ...(current ?? INITIAL_VALUES),
+                    [field.key]: nextValue,
                   }))
-                }
+                }}
               />
             </label>
           ))}
