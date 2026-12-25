@@ -2492,3 +2492,12 @@ Ghi chú nhỏ (không phải lỗi): bản mới đăng nhập MC bằng **Emai
 | Khuyến nghị | Khi muốn tránh rebuild backend | **Khi cần demo đúng "topology"** | Khi chỉ muốn minh họa bán kính |
 
 **Trạng thái: chưa chốt phương án — chưa có thay đổi code nào cho topology.** Chờ bạn chọn 1/2/3 (nhắn qua PROMT.md nhé) rồi tôi triển khai trên branch hiện tại `feature/3d-trees` hoặc branch mới tùy bạn.
+
+---
+
+# User chốt Phương án 2 (topology) — đã tạo file plan, CHƯA code
+
+- Plan: `.task/[P2-09] - Lớp Topology (adjacency đường nối) cho Simulation Run/plan.md` (D1–D12, checklist chưa tick).
+- Nội dung chính: thêm `GET /api/v1/simulations/{simulation_id}/adjacency` (không migration — đọc `simulation_building_states` + `simulation_config.radius_m` rồi gọi lại `build_building_adjacency`); 404/409/400 cho case sai; frontend gọi 1 lần khi load run, vẽ polyline tâm-footprint (nâng ~4 m), checkbox "Topology (đường nối)" trong "Lớp bản đồ", highlight cạnh của building đang chọn; cập nhật OpenAPI; test Rust + frontend + Playwright acceptance.
+- Nhánh: tiếp tục trên `feature/3d-trees` theo yêu cầu user (ghi rõ trong plan mục 8).
+- **Chưa sửa code backend/frontend nào cho topology** — chờ user duyệt plan (hoặc nói "ok code đi").
