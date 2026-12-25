@@ -2452,3 +2452,43 @@ Ghi chú nhỏ (không phải lỗi): bản mới đăng nhập MC bằng **Emai
 
 **Lưu ý:** branch `feature/3d-trees` được tách từ `fix/infection-ratio-palette` nên gồm cả fix palette màu (commit `417756a`) + docs. Chưa merge — chờ bạn test UI.
 *Trạng thái: XONG — cây 3D hiển thị + toggle hoạt động (verified bằng Playwright).*
+
+---
+
+# 3 phương án thêm topology — vẫn giữ nguyên, chưa chốt / chưa viết code
+
+*Bạn vừa nhắn "triển khai phương án số 2" nhưng sau đó nói chưa chốt — tôi **chưa sửa gì** cho topology, nên không có gì cần hoàn tác. Trạng thái code hiện tại: branch `feature/3d-trees` (fix palette + cây 3D + docs), không có thay đổi topology nào.*
+
+## Phương án 1 — Frontend-only, dùng endpoint có sẵn
+
+- Dùng `GET /api/v1/buildings/:building_id/neighbors?radius_m=…` (P2-01, đã có) cho từng building trong run đang xem → vẽ `Cesium.PolylineCollection`/entity polyline nối tâm các building kề nhau.
+- **Không sửa backend**, không migration.
+- Nhược: N building = N request (387 building → chậm, nghẽn khi kéo time-step); không có khoảng cách chính xác giữa 2 footprint (endpoint trả min-distance footprint, ra được); dễ trùng cạnh (A→B và B→A — phải tự dedupe theo cặp id).
+- File ảnh hưởng: `frontend/src/services/*` (gọi neighbors + cache), `CesiumViewer.tsx` (vẽ polyline + toggle), `SpatialSimulationControls.tsx` (checkbox). Ước lượng: ~1 file service + 2 component, không rủi ro backend.
+
+## Phương án 2 — Thêm API adjacency cho run (đúng hình, khuyến nghị)
+
+- **Backend:** thêm `GET /api/v1/simulations/:simulation_id/adjacency` trả `{ simulation_id, radius_m, edge_count, edges: [{ building_a_id, building_b_id, distance_m }], excluded_invalid_geometry_count }`.
+  - Nguồn dữ liệu: đọc `simulation_building_states` (building ids) + `simulation_config->>'radius_m'` (bán kính đã chạy) → gọi lại `building_neighbors::build_building_adjacency(db, ids, radius_m)` — **không cần bảng mới/migration** (adjacency hiện được tính lại đúng như lúc run).
+  - Reject run floor mode (400) vì floor mode không có adjacency; reject run chưa completed.
+- **Frontend:** `fetchSimulationAdjacency(simulationId)` gọi 1 lần khi load run; vẽ đường nối bằng polyline trên bản đồ; thêm checkbox **"Topology (đường nối)"** trong mục "Lớp bản đồ" (cạnh "Building thematic layer" / "Hotspot layer"); tooltip/legend hiện `radius_m` + số cạnh. Có thể tô đậm cạnh nối tới building đang chọn.
+- Nhược: sửa cả backend + frontend; cần rebuild docker image và test API.
+- File ảnh hưởng: `backend/src/routes/spatial_simulation_adjacency.rs` (mới) + `router.rs` + OpenAPI; `frontend/src/services/spatial-simulation.ts` (hoặc file mới) + `CesiumViewer.tsx` + `SpatialSimulationControls.tsx` + CSS.
+
+## Phương án 3 — Chỉ hiển thị bán kính quanh building đang chọn
+
+- **Không sửa backend**: dùng building detail (`footprint`/centroid) + tham số `radius_m` từ simulation summary/config; vẽ vòng tròn bán kính `radius_m` quanh building đang chọn, highlight neighbors (có thể lấy từ endpoint neighbors chỉ cho 1 building đang chọn).
+- Nhẹ nhất nhưng **không ra "đồ thị topology"** (không thấy mạng lưới liên kết giữa các building).
+- File ảnh hưởng: chủ yếu `CesiumViewer.tsx` + 1 lời gọi neighbors.
+
+## So sánh nhanh
+
+| | PA1 | PA2 | PA3 |
+|---|---|---|---|
+| Sửa backend | Không | Có (1 endpoint, không migration) | Không |
+| Hiển thị mạng lưới đầy đủ | Có (chậm nếu nhiều building) | **Có, 1 request, nhanh** | Không (chỉ vòng tròn) |
+| Toggle trên UI | Có (thêm checkbox) | Có (thêm checkbox) | Có (vòng tròn) |
+| Công sức | Trung bình | Trung bình–cao | Thấp |
+| Khuyến nghị | Khi muốn tránh rebuild backend | **Khi cần demo đúng "topology"** | Khi chỉ muốn minh họa bán kính |
+
+**Trạng thái: chưa chốt phương án — chưa có thay đổi code nào cho topology.** Chờ bạn chọn 1/2/3 (nhắn qua PROMT.md nhé) rồi tôi triển khai trên branch hiện tại `feature/3d-trees` hoặc branch mới tùy bạn.
