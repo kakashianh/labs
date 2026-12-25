@@ -11,6 +11,7 @@ import SpatialSimulationControls, { type SpatialColorMetric } from '../simulatio
 import FloorExplorerPanel from '../simulation/FloorExplorerPanel'
 import { getBuildingDisplayRisk, type SpatialSimulationFrame } from '../../services/spatial-simulation.ts'
 import { ratioBucketStyle } from '../../services/risk-colors.ts'
+import { TREE_LAYER_ANCHOR, TREE_LAYER_COUNTS, TREE_LAYER_URL } from '../../services/tree-layer.ts'
 import {
   getFloorDemoColor,
   resolveFloorPick,
@@ -85,6 +86,11 @@ export default function CesiumViewer() {
   const [lodModelCount, setLodModelCount] = useState(0)
   const [lodModelLoading, setLodModelLoading] = useState(false)
   const [lodModelError, setLodModelError] = useState<string | null>(null)
+  // Lớp cây xanh 3D (một model low-poly gộp sẵn, bật/tắt bằng checkbox).
+  const treeModelRef = useRef<Cesium.Model | null>(null)
+  const treeLayerVisibleRef = useRef(true)
+  const [treeLayerVisible, setTreeLayerVisible] = useState(true)
+  const [treeLayerError, setTreeLayerError] = useState<string | null>(null)
   const hotspotDataSourceRef = useRef<Cesium.GeoJsonDataSource | null>(null)
   const hotspotLoadVersionRef = useRef(0)
   // P3-02E: overlay nhãn tầng đang chọn, gắn tại centroid footprint của building.
@@ -408,6 +414,7 @@ export default function CesiumViewer() {
 
         setLoadState('ready')
         void loadLod3Models()
+        void loadTreeLayer()
         void viewer.flyTo(dataSource).catch(() => {
           // A camera flight failure should not hide successfully loaded features.
         })
@@ -493,6 +500,31 @@ export default function CesiumViewer() {
       }
     }
 
+    // Lớp cây xanh 3D: một GLB low-poly gộp sẵn (scripts/generate-trees-glb.mjs)
+    // đặt tại anchor ENU của AOI. Lỗi tải model chỉ là warning, không ảnh hưởng
+    // footprint/simulation.
+    async function loadTreeLayer() {
+      try {
+        const model = await Cesium.Model.fromGltfAsync({
+          url: TREE_LAYER_URL,
+          modelMatrix: Cesium.Transforms.eastNorthUpToFixedFrame(
+            Cesium.Cartesian3.fromDegrees(TREE_LAYER_ANCHOR.lon, TREE_LAYER_ANCHOR.lat, 0),
+          ),
+          id: 'tree-layer',
+          show: treeLayerVisibleRef.current,
+        })
+        if (controller.signal.aborted || viewer.isDestroyed()) {
+          model.destroy()
+          return
+        }
+        viewer.scene.primitives.add(model)
+        treeModelRef.current = model
+      } catch (error) {
+        if (controller.signal.aborted) return
+        setTreeLayerError(error instanceof Error ? error.message : 'Không tải được lớp cây xanh 3D.')
+      }
+    }
+
     void loadBuildingData()
 
     return () => {
@@ -508,6 +540,10 @@ export default function CesiumViewer() {
         if (!model.isDestroyed()) model.destroy()
       }
       lodModelsRef.current = []
+      if (treeModelRef.current && !treeModelRef.current.isDestroyed()) {
+        treeModelRef.current.destroy()
+      }
+      treeModelRef.current = null
       setLodModelCount(0)
       setLodModelLoading(false)
       buildingDataSourceRef.current = null
@@ -828,6 +864,21 @@ export default function CesiumViewer() {
               {lodModelLoading ? ' · đang tải model LOD3…' : ''}
             </p>
             {lodModelError && <p className="map-status-warning">LOD3: {lodModelError}</p>}
+            <label className="map-layer-toggle">
+              <input
+                type="checkbox"
+                checked={treeLayerVisible}
+                onChange={(event) => {
+                  const next = event.target.checked
+                  treeLayerVisibleRef.current = next
+                  setTreeLayerVisible(next)
+                  const model = treeModelRef.current
+                  if (model && !model.isDestroyed()) model.show = next
+                }}
+              />
+              {' '}Cây xanh 3D ({TREE_LAYER_COUNTS.total})
+            </label>
+            {treeLayerError && <p className="map-status-warning">Cây xanh 3D: {treeLayerError}</p>}
             {basemapWarning && <p className="map-status-warning">{basemapWarning}</p>}
             {skippedCount > 0 && (
               <p className="map-status-warning">
