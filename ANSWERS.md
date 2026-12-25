@@ -2422,3 +2422,33 @@ Ngày test: trên https://kakashianh.github.io/Olympia/ bằng Playwright MCP, 2
 **Kết luận: LỖI ĐÃ ĐƯỢC SỬA.** Thí sinh thoát ra vào lại (reload hoặc đăng xuất → đăng nhập) đều thấy vòng 1 như MC, không còn về màn hình đầu.
 
 Ghi chú nhỏ (không phải lỗi): bản mới đăng nhập MC bằng **Email MC + Mật khẩu** (Supabase Auth) thay cho mã `1234`; và vì phiên lưu `localStorage` theo trình duyệt, nếu MC và thí sinh dùng chung một browser profile thì "Đăng xuất" ở tab này sẽ đăng xuất tab kia — mỗi máy 1 trình duyệt thì không bị.
+
+---
+
+# Thêm cây cối dạng 3D — ĐƯỢC, đã làm trên branch `feature/3d-trees` (commit `26047ad`)
+
+## Cách làm (frontend-only, có lớp bật/tắt)
+
+| Thành phần | File | Ghi chú |
+|---|---|---|
+| Dữ liệu cây | `data/trees/ingolstadt-trees.json` | 36 node OSM `natural=tree` **thật** trong AOI (ODbL) + 13 polygon `landuse=grass`/`leisure=park` |
+| Script sinh model | `scripts/generate-trees-glb.mjs` | Rải thêm 205 cây low-poly **tổng hợp** (seed cố định 20261225, min spacing 5.5 m) trong polygon cỏ/công viên → bake vào 1 GLB gộp (241 cây, 8 676 tam giác, ~343 KB) |
+| Model 3D | `frontend/public/models/trees-ingolstadt.glb` | Trunk + 3 tầng cone low-poly, vertex màu qua material PBR (không texture) |
+| Module hằng số | `frontend/src/services/tree-layer.ts` | `TREE_LAYER_ANCHOR` (11.4235, 48.761), URL, counts |
+| Nạp vào bản đồ | `CesiumViewer.tsx` → `loadTreeLayer()` | `Model.fromGltfAsync` + `Transforms.eastNorthUpToFixedFrame(anchor)`; đặt `id='tree-layer'`; lỗi model chỉ là warning |
+| Bật/tắt | Checkbox **"Cây xanh 3D (241)"** trong thanh trạng thái góc trái trên | Bật mặc định; uncheck → `model.show=false` |
+| CSS | `global.css` `.map-layer-toggle` | `pointer-events:auto` vì `.map-status` đang `pointer-events:none` |
+
+**Nguồn cây:** 36 cây thật từ OSM (không có tag height → chiều cao deterministic 5.5–9 m) + 205 cây synthetic là trang trí demo, đã ghi rõ trong `data/trees/README.md` (không dùng cho phân tích, không suy diễn từ geometry).
+
+**Sinh lại:** `node scripts/generate-trees-glb.mjs` → ghi đè `frontend/public/models/trees-ingolstadt.glb`.
+
+## Kiểm chứng (Playwright, localhost:5173)
+
+- Model `tree-layer` trong `viewer.scene.primitives`: **ready=true, show=true**; có checkbox **"Cây xanh 3D (241)"** và 1 model LOD3 vẫn hiển thị như cũ.
+- **Toggle:** uncheck → `show=false`, check lại → `show=true` ✅.
+- Ảnh chụp `trees-view.png` (gốc project): thấy các tụm cây xanh low-poly rải trên thảm cỏ/quanh công viên, xen giữa các footprint/mô hình LOD3; kích thước ~6–9 m hợp lý so với nhà 3–4 tầng.
+- Lỗi đã gặp & sửa trong lúc làm: GLB đầu tiên không load (`model.ready` mãi false) vì `bufferViews` ghi sai field `offset/length` thay vì `byteOffset/byteLength` → sửa generator, regenerate, reload → ready=true.
+
+**Lưu ý:** branch `feature/3d-trees` được tách từ `fix/infection-ratio-palette` nên gồm cả fix palette màu (commit `417756a`) + docs. Chưa merge — chờ bạn test UI.
+*Trạng thái: XONG — cây 3D hiển thị + toggle hoạt động (verified bằng Playwright).*
