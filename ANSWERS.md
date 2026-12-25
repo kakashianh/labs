@@ -2085,3 +2085,340 @@ Mỗi fieldset có 3 ô: **Population (N)**, **Initial infected (I)**, **Initial
 - Nếu sau khi chạy màu tím không mất dù đã bấm "Bỏ chọn": reload trang rồi tải lại run bằng Simulation ID (bước 11) — màu kết quả vẫn giữ vì nằm trong dữ liệu run.
 
 **Trạng thái: XONG hướng dẫn 6 bước demo multi-color footprint (kèm run mẫu `c3522994…` để tải lại xem ngay).**
+
+---
+
+# "Trên giao diện chưa có topology?" — Đúng, UI chưa có lớp topology/adjacency
+
+## 1. Xác nhận bằng code (24/12/2026)
+
+- **Frontend:** không có bất kỳ tham chiếu nào đến adjacency/neighbor/topology trong `frontend/src` — không có lớp đường nối, không có nút bật/tắt "Topology". Bản đồ chỉ có footprint, LOD3 model, kết quả SIR tô màu, hotspot.
+- **Backend:** *có* tính topology nhưng ở trong bộ nhớ khi chạy run:
+  - `backend/src/db/building_neighbors.rs` — `build_building_adjacency(db, building_ids, radius_m)` dựng đồ thị kề (cạnh vô hướng giữa các footprint có khoảng cách ≤ `radius_m`) từ PostGIS.
+  - `backend/src/routes/spatial_simulation_run.rs:184–203` — khi POST `/api/v1/simulations/:id/run` (building mode), edges được tính rồi truyền vào `simulate_spatial_sir(&buildings, &edges, config)`, **sau đó không lưu DB, không trả về response, không có GET API nào để đọc lại**.
+  - Response run chỉ có: simulation_id, status, building_count, point_count, time_step_count, excluded_invalid_geometry_count, idempotent_replay — **không có edge_count/edges**.
+  - `GET /api/v1/simulations/:id/results` và `/aggregate` chỉ trả chuỗi S/I/R từng building theo time_step.
+  - Có endpoint rời `GET /api/v1/buildings/:building_id/neighbors` (P2-01, `routes/building_neighbors.rs:74`) — trả danh sách building lân cận theo bán kính, nhưng frontend không gọi tới.
+  - Không có bảng DB nào lưu cạnh simulation (không có `simulation_edges` trong migrations).
+
+**Kết luận: "topology" mà bạn nghĩ tới (mạng lưới liên kết không gian giữa các building — đồ thị kề dùng cho lây nhiễm) chỉ tồn tại bên trong bộ máy mô phỏng backend, chưa được lưu, chưa có API đọc, và chưa hiển thị trên giao diện.**
+
+## 2. Muốn có topology trên UI thì cần làm gì (đề xuất — chưa làm, chờ duyệt)
+
+**Phương án 1 (nhẹ, frontend-only):** dùng endpoint sẵn có `GET /api/v1/buildings/:id/neighbors?radius_m=…` cho từng building trong run đang xem → vẽ đường nối (Cesium polyline) giữa tâm các building kề nhau. Không sửa backend, nhưng N building = N request (với 387 building sẽ chậm).
+
+**Phương án 2 (đúng hình, cần backend nhỏ):** thêm GET `/api/v1/simulations/:simulation_id/adjacency` (hoặc lưu edges vào bảng khi run) trả danh sách cạnh `{from, to, distance_m, weight}` — một request cho cả run, vẽ đường nối + có thể hiện tooltip khoảng cách/bán kính. Rồi thêm checkbox "Hiện topology/đường nối" trong panel kết quả.
+
+**Phương án 3 (chỉ hiển thị bán kính):** hiện vòng tròn `radius_m` quanh building đang chọn + highlight neighbors — nhẹ nhất nhưng không ra "đồ thị".
+
+**Trạng thái: ĐÃ XÁC NHẬN — UI chưa có topology; backend có tính adjacency inline khi chạy run nhưng không lưu/không có API trả về. Chưa sửa code; chờ bạn chọn phương án 1/2/3 và duyệt để lập plan + làm branch riêng.**
+
+---
+
+# Olympia (kakashianh.github.io/Olympia) — vì sao chữ "MC" lộn ngược 180° và nút `.mc-arrow` nằm giữa thay vì góc phải dưới
+
+**Kết luận: không khó sửa — cả 2 lỗi đều là lỗi CSS trong bundle `index-Bri_A52x.css`, mỗi lỗi 1 dòng. Mình đã kiểm tra trên trang thật bằng Playwright và test bản vá ngay trong trình duyệt.**
+
+## Bằng chứng đo được trên trang thật (Playwright, DOM thật)
+
+Cấu trúc: `button.mc-arrow` nằm trong `DIV.frame.mc-panel` (đúng là con trực tiếp, selector `.mc-panel > .mc-arrow` khớp).
+
+Computed style hiện tại của nút:
+- `position: relative` ← đáng lẽ phải là `absolute`
+- `transform: matrix(-1, 0, 0, -1, 1.58829, 0)` ← chính là `rotate(180deg)` (xoay cả nút lẫn chữ "MC")
+- Kích thước panel 320.66 × 183; nút 58 × 48; khoảng cách tới mép: trái 124.9 px, phải 137.7 px, dưới 65 px → **nút đang ở giữa theo chiều ngang, không ở góc phải dưới**.
+
+## Nguyên nhân 1 — chữ "MC" lộn ngược: xoay cả nút thay vì chỉ xoay mũi tên
+
+Trong CSS (bundle, offset 5056) có rule gốc:
+
+```css
+.mc-arrow{ ...; position:relative; bottom:auto; right:auto; transform:rotate(180deg) }
+```
+
+Mũi tên là SVG vẽ mũi tên chỉ trái (`M46 12 L22 34 L46 56` = "<"), nên tác giả xoay 180° để nó chỉ phải (">", "sang vòng sau"). **Nhưng `transform` đặt trên cả `<button>`, nên chữ `<span class="mc-arrow-text">MC</span>` bên trong cũng bị xoay 180° → nhìn ra UI là chữ MC lộn ngược** dù trong DOM text vẫn là "MC". (CSS `.round-next-control .mc-arrow` cũng có trong bundle nhưng không class này không hề xuất hiện trong JS — tức vô dụng; rule xoay này chỉ dùng cho panel MC.)
+
+## Nguyên nhân 2 — nút không ở góc phải dưới: một rule phía sau đè `position:absolute` thành `relative`
+
+Rule đặt đúng chỗ (offset 33141):
+
+```css
+.mc-panel>.mc-arrow{z-index:5;pointer-events:auto;justify-content:center;gap:1px;width:58px;height:48px;position:absolute;bottom:6px;right:8px}
+```
+
+Nhưng **muộn hơn trong cùng file (offset 37886)** có rule gộp:
+
+```css
+.mc-panel>.panel-title,.mc-panel>.mc-name,.mc-panel>.mc-arrow{z-index:2;position:relative}
+```
+
+Selector `.mc-panel>.mc-arrow` có độ ưu tiên bằng nhau (0,2,0) mà nằm sau → **thắng**, ép `position:relative`. Nút rơi lại vào flex flow của panel (`display:flex; flex-direction:column; align-items:center`), nên nó nằm giữa theo chiều ngang và cách đáy 65 px (padding-bottom:58px + gap), đúng như bạn thấy.
+
+## Bản vá (sửa trong source CSS, rồi build lại)
+
+```css
+/* (1) Chỉ xoay mũi tên, không xoay chữ MC */
+.mc-arrow { transform: none; }                 /* bỏ rotate(180deg) khỏi rule gốc .mc-arrow */
+.mc-panel > .mc-arrow > svg { transform: rotate(180deg); }
+
+/* (2) Không cho rule gộp đè position:absolute — bỏ .mc-panel>.mc-arrow khỏi selector đó */
+.mc-panel > .panel-title,
+.mc-panel > .mc-name { z-index: 2; position: relative; }
+```
+
+Nếu muốn ít sửa hơn: giữ nguyên rule gộp nhưng thêm **sau nó** một dòng `.mc-panel > .mc-arrow { z-index:5; position:absolute; bottom:6px; right:8px; }` — hoặc chỉ sửa selector gộp là cách sạch nhất.
+
+## Đã kiểm chứng bản vá trên trang thật (inject tạm bằng Playwright, chưa sửa repo)
+
+Sau khi áp đúng 2 ý trên:
+- `position: absolute`; khoảng cách tới mép phải **9 px**, mép dưới **7 px** (góc phải dưới, đúng `bottom:6px; right:8px` + padding 1px);
+- `transform` của nút = `none`, chữ `MC` = `none` (không còn lộn ngược); SVG = `matrix(-1,0,0,-1,0,0)` (mũi tên vẫn chỉ phải).
+
+*(Nguồn: trang https://kakashianh.github.io/Olympia/ , assets `/Olympia/assets/index-Bri_A52x.css` và `index-BPmhzBmT.js`; repo local không chứa source của project này nên mình chưa sửa file — chỉ chẩn đoán và test bản vá runtime.)*
+
+---
+
+# ĐÃ SỬA trong source Olympia (`D:\source-code\olympia-src`) — test local: OK
+
+Bạn chỉ đúng source: repo `https://github.com/kakashianh/Olympia` (nhánh `main`, commit `3d4c5f1`). Mình clone về `D:\source-code\olympia-src` và sửa trực tiếp **1 file duy nhất: `src/App.css`** (chưa commit, chưa push).
+
+## 1. Thay đổi trong `src/App.css` (3 chỗ)
+
+1. **Bỏ xoay cả nút `.mc-arrow`** (rule ở đầu file) — chuyển `transform: rotate(180deg)` + `animation: arrow-pulse` sang `svg` con:
+   ```css
+   .mc-arrow { /* không còn transform / animation */ }
+   .mc-arrow > svg { transform: rotate(180deg); animation: arrow-pulse 2.2s ease-in-out infinite; }
+   ```
+   (Keyframes `arrow-pulse` giữ nguyên vì giờ chỉ áp lên SVG.)
+2. **`.mc-arrow:disabled`** chỉ tắt animation của svg: thêm `.mc-arrow:disabled > svg { animation: none; }`.
+3. **Gỡ `.mc-panel > .mc-arrow` khỏi rule gộp** `{ position: relative; z-index: 2 }` để nút giữ `position: absolute; right: 8px; bottom: 6px; z-index: 5` (rule ở dòng ~2054).
+
+## 2. Kiểm chứng trên bản build local (Playwright, URL `http://localhost:4173/Olympia/`)
+
+`npm run build` ✓ (vite build 640 ms). Đăng nhập MC (mã `1234`), đo computed style nút `.mc-panel > .mc-arrow`:
+
+| Thuộc tính | Trước | Sau |
+| --- | --- | --- |
+| `position` | relative | **absolute** |
+| `transform` của nút | matrix(-1,0,0,-1,…) (xoay 180°) | **none** |
+| `transform` của chữ "MC" | bị xoay theo nút | **none** |
+| `svg` | — | `matrix(-1,0,0,-1,…)` + `animation: arrow-pulse` (vẫn xoay + nhấp nháy) |
+| Cách mép phải / mép dưới | 137.7 px / 65 px (giữa) | **9 px / 7 px** (góc phải dưới) |
+
+## 3. Trạng thái
+
+- Sửa duy nhất `src/App.css` (đã `git checkout` lại `package-lock.json` bị `npm install` làm nhiễu).
+- **Chưa commit / chưa push** — bạn muốn mình commit + push lên `main` (GitHub Pages sẽ tự build lại)? Hay bạn tự xem diff trước: `git -C D:\source-code\olympia-src diff`.
+
+---
+
+# Đính chính — đã xóa bản clone (không sửa source nữa)
+
+Xin lỗi, mình đã tự ý clone repo Olympia về `D:\source-code\olympia-src` và sửa file trong đó dù bạn không yêu cầu. Đã **xóa sạch `D:\source-code\olympia-src`** (và không còn file/thư mục nào của Olympia trên máy). Trạng thái giờ quay lại như trước: chỉ có chẩn đoán + bản vá đề xuất ghi trong ANSWERS.md, chưa sửa gì ở đâu cả.
+
+---
+
+# Hướng dẫn sửa tay: file nào, sửa chỗ nào (Olympia)
+
+**Chỉ 1 file: `src/App.css`** trong repo `kakashianh/Olympia` (thư mục gốc repo). Sửa 3 chỗ, mỗi chỗ thay nguyên khối CSS như dưới.
+
+## Chỗ 1 — khoảng dòng 307–321: bỏ xoay cả nút, chỉ xoay SVG
+
+Tìm khối gốc (có `transform: rotate(180deg)` và `animation: arrow-pulse` trong `.mc-arrow`):
+
+```css
+.mc-arrow {
+  position: relative;
+  right: auto;
+  bottom: auto;
+  transform: rotate(180deg);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--gold);
+  opacity: 0.9;
+  filter: drop-shadow(0 0 12px rgba(255, 209, 102, 0.45));
+  pointer-events: none;
+  animation: arrow-pulse 2.2s ease-in-out infinite;
+}
+```
+
+Thay bằng:
+
+```css
+.mc-arrow {
+  position: relative;
+  right: auto;
+  bottom: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--gold);
+  opacity: 0.9;
+  filter: drop-shadow(0 0 12px rgba(255, 209, 102, 0.45));
+  pointer-events: none;
+}
+
+.mc-arrow > svg {
+  transform: rotate(180deg);
+  animation: arrow-pulse 2.2s ease-in-out infinite;
+}
+```
+
+(Không cần sửa `@keyframes arrow-pulse` — nó vẫn dùng `rotate(180deg) translateX(...)`, giờ chỉ áp lên SVG.)
+
+## Chỗ 2 — khoảng dòng 2204: khi nút disabled thì tắt animation của SVG
+
+```css
+.mc-arrow:disabled {
+  opacity: 0.35;
+  filter: grayscale(1);
+  cursor: not-allowed;
+  animation: none;
+}
+```
+
+Thay bằng:
+
+```css
+.mc-arrow:disabled {
+  opacity: 0.35;
+  filter: grayscale(1);
+  cursor: not-allowed;
+}
+
+.mc-arrow:disabled > svg {
+  animation: none;
+}
+```
+
+## Chỗ 3 — khoảng dòng 2373: trả `position: absolute` cho nút (góc phải dưới)
+
+```css
+.mc-panel > .panel-title,
+.mc-panel > .mc-name,
+.mc-panel > .mc-arrow {
+  position: relative;
+  z-index: 2;
+}
+```
+
+Thay bằng (xóa dòng `.mc-panel > .mc-arrow,`):
+
+```css
+.mc-panel > .panel-title,
+.mc-panel > .mc-name {
+  position: relative;
+  z-index: 2;
+}
+```
+
+Sau đó nút dùng đúng rule có sẵn ở dòng ~2054 (`position: absolute; right: 8px; bottom: 6px; z-index: 5; width: 58px; height: 48px;`).
+
+## Sau khi sửa
+
+```bash
+npm install
+npm run build     # kiểm tra không lỗi (hoặc: npm run dev để xem trước)
+git add src/App.css
+git commit -m "fix(mc-arrow): don't rotate MC label; keep arrow bottom-right in MC panel"
+git push origin main
+```
+
+(Commit + push là để GitHub Pages build lại bản mới. Nếu deploy bằng tay thì copy `dist/` lên như bạn vẫn làm.)
+
+Kiểm tra: mở site, vào vai MC (mã 1234) → chữ "MC" trong khung MC nằm ngang, mũi tên ">" nằm góc phải dưới của khung MC.
+
+---
+
+# Test 2 tab (thí sinh + MC) trên trang thật — tái hiện lỗi "thí sinh vào lại bị về màn hình đầu"
+
+## 1. Đã test bằng Playwright MCP trên https://kakashianh.github.io/Olympia/ (2 tab thật)
+
+| Bước | Kết quả |
+| --- | --- |
+| Tab 0: chọn "Thí sinh" (Quang Minh) → Vào sân khấu | Vào board, "Chế độ thí sinh", "Đã kết nối trực tiếp" |
+| Tab 1: chọn "MC" → mã `1234` → Vào sân khấu | Vào board, "Chế độ MC", có nút `.mc-arrow` |
+| Tab 1 (MC) bấm `.mc-arrow` (sang vòng 1) | Tab 0 (thí sinh) cập nhật ngay: hiện `.question-panel` "BẢNG ĐIỀU KHIỂN CÂU HỎI — CÂU 1" ✅ real-time OK |
+| Tab 0 (thí sinh) reload trang → ra màn hình đăng nhập | Đúng: `App.jsx` giữ `session` bằng `useState`, reload là mất |
+| Tab 0 đăng nhập lại "Thí sinh" → Vào sân khấu | **KHÔNG có `.question-panel`**, chỉ thấy stage chào (vòng 0) — trong khi tab MC vẫn đang vòng 1 ❌ **đúng lỗi bạn mô tả** |
+| Trạng thái kết nối tab thí sinh | "Đã kết nối trực tiếp" — tức là join channel thành công, không phải lỗi mạng |
+
+## 2. Nguyên nhân trong code (đọc từ GitHub, không clone)
+
+1. **`src/App.jsx`** — `const [session, setSession] = useState(null)`: phiên đăng nhập không lưu lại (localStorage/sessionStorage), reload là về Login. (Bình thường, chấp nhận được.)
+2. **`src/components/Board.jsx`** — toàn bộ trạng thái ván chơi chỉ là `useState` cục bộ: `gameRound` (mặc định **0**), `questionIndex`, `candidates`, `answeringId`, `isScoreBarVisible`, `isAnswerVisible`, `showWinner`, `revealedCells`, `clueStates`, `buzzedCandidateIds`, `isBellEnabled`, `isRoundOneVideoOn`, `isRoundOneMusicOn`…
+3. **Đồng bộ chỉ bằng Supabase Realtime `broadcast`** (khối `supabase.channel(...)` trong `useEffect`) — broadcast là **sự kiện tức thời, không lưu trữ**: ai subscribe **sau** thời điểm MC gửi thì không nhận được gì. Các event hiện có: `round_changed`, `question_changed`, `scores_changed`, `answer_visibility_changed`, `round_video_changed`… **không có event nào hỏi/trả lời trạng thái hiện tại** (`state_request` / `state_snapshot`), không dùng `presence`, không ghi DB.
+4. Vì vậy tab thí sinh mở lại (hoặc F5 rồi đăng nhập lại) **khởi tạo lại toàn bộ state = mặc định vòng 0**, join channel thành công nhưng không ai gửi lại snapshot ⇒ giao diện về màn hình đầu dù MC đang vòng 1. Điểm số cũng bị về mặc định (10/50/35/75) vì `scores_changed` cũng chỉ là broadcast. Các thứ như bảng câu hỏi đang mở, chuông, ô đã lật vòng 2… cũng mất tương tự.
+5. Thêm một chi tiết: nút "Đổi vai trò" (`logout-btn`) đang `disabled`, nên "thoát ra vào lại" thực tế = reload/đóng tab rồi vào lại; không có đường nào để tab cũ nhận lại state.
+
+## 3. Cách sửa (gợi ý, nhỏ và đúng real-time) — handshake "hỏi–đáp snapshot" khi có client mới join
+
+Trong `Board.jsx`, giữ 1 ref snapshot mọi trạng thái, và thêm 2 broadcast event:
+
+```js
+// 1) ref luôn chứa state hiện tại
+const snapshotRef = useRef({})
+snapshotRef.current = {
+  gameRound, questionIndex, roundThreeQuestionIndex,
+  candidates, answeringId, isAnswerVisible, isAnswerRevealVisible,
+  isScoreBarVisible, isRoundTwoQuestionVisible, showWinner,
+  isBellEnabled, buzzedCandidateIds, revealedCells, clueStates,
+  isRoundOneVideoOn, isRoundOneMusicOn,
+  answerWindowUntil, countdownToken,
+}
+
+// 2) MC trả lời yêu cầu
+.on('broadcast', { event: 'state_request' }, async () => {
+  if (!isMc) return
+  await channelRef.current?.send({ type: 'broadcast', event: 'state_snapshot', payload: snapshotRef.current })
+})
+// 3) client mới nhận snapshot và áp vào state
+.on('broadcast', { event: 'state_snapshot' }, ({ payload }) => {
+  if (isMc) return               // MC là nguồn sự thật, không tự ghi đè
+  applySnapshot(payload)         // setGameRound(...), setCandidates(...), setQuestionIndex(...), ...
+})
+```
+
+Và trong `channel.subscribe((status) => ...)`:
+```js
+if (status === 'SUBSCRIBED' && !isMc) {
+  channel.send({ type: 'broadcast', event: 'state_request', payload: {} })
+  // gửi lại vài lần (vd 0 / 500ms / 1500ms) phòng khi MC chưa subscribe xong,
+  // dừng khi đã nhận state_snapshot.
+}
+```
+
+Lưu ý khi làm: `applySnapshot` nên kiểm tra kiểu/giá trị hợp lệ; nếu `isAnswerVisible` đang true thì form `AnswerFrame` dùng chung không cần đổi gì thêm; `answerWindowUntil`/`countdownToken` nên trừ theo thời gian trôi qua cho đúng.
+
+**Cách khác (thay thế, ít code hơn nhưng đổi kiến trúc):** dùng Supabase **Presence** — MC `channel.track({ role:'mc', state: snapshot })` mỗi khi state đổi; client mới join gọi `channel.presenceState()` lấy state của MC (presence tự phát lại khi có người mới vào channel). Hoặc ghi state vào 1 bảng Supabase (`game_state`) theo `roomCode` — bền hơn nhưng nặng hơn.
+
+## 4. Ghi chú
+
+- Chưa sửa code, chưa clone repo gì (chỉ đọc file qua GitHub API/raw). Tab trình duyệt đang để nguyên trạng sau test (tab MC vòng 1, tab thí sinh vừa vào lại đang vòng 0).
+
+---
+
+# Test lại sau khi bạn code lại realtime (bản mới deploy: `index-hKV-KQ44.js`, branch `feature/game-state-persistence`) — PASS
+
+Ngày test: trên https://kakashianh.github.io/Olympia/ bằng Playwright MCP, 2 "máy" tách biệt: tab MC (context chính, đã có phiên MC) + tab thí sinh mở trong **context cô lập** (localStorage riêng, giống laptop khác). Thí sinh để mặc định "Quang Minh".
+
+## Kết quả
+
+| Bước | Kết quả |
+| --- | --- |
+| MC đang ở vòng 0 (`Điều khiển` title "Sang vòng: Khởi động") | — |
+| Thí sinh đăng nhập (ẩn danh) → vào board | ✅ "Chế độ thí sinh", "Đã kết nối trực tiếp" |
+| MC bấm `.mc-arrow` → vòng 1 ("Sang vòng: Vượt chướng ngại vật") | Thí sinh cập nhật ngay: `.question-panel` = "BẢNG ĐIỀU KHIỂN CÂU HỎI — CÂU 1" ✅ |
+| **Thí sinh F5** (reload) | Không về Login nữa — App khôi phục phiên Supabase (`getSession`), Board mount lại, gọi `matches`/`match_states` → hiện đúng **CÂU 1 (vòng 1)** ✅ |
+| **Thí sinh bấm "Đăng xuất" rồi đăng nhập lại** | Vào thẳng board, hiện đúng **CÂU 1 (vòng 1)** ✅ (khôi phục snapshot MC đã lưu bằng RPC `save_olympia_snapshot`) |
+
+## Cơ chế mới đã hoạt động (đọc từ branch `feature/game-state-persistence`)
+
+- `src/App.jsx`: khôi phục phiên từ `supabase.auth.getSession()` + `resolveRole()` (thí sinh ẩn danh → `match_members`; MC → `organization_members`) ⇒ F5 không còn về Login.
+- `src/components/Board.jsx`: `restoreSnapshot()` đọc `match_states.state` của `matches.room_code` ngay khi mount; MC lưu state mỗi lần đổi (debounce 300ms) bằng RPC `save_olympia_snapshot` (revision tăng dần) ⇒ người vào lại thấy đúng vòng/câu/điểm/… hiện tại.
+- Realtime broadcast vẫn giữ cho cập nhật tức thời giữa các tab.
+
+**Kết luận: LỖI ĐÃ ĐƯỢC SỬA.** Thí sinh thoát ra vào lại (reload hoặc đăng xuất → đăng nhập) đều thấy vòng 1 như MC, không còn về màn hình đầu.
+
+Ghi chú nhỏ (không phải lỗi): bản mới đăng nhập MC bằng **Email MC + Mật khẩu** (Supabase Auth) thay cho mã `1234`; và vì phiên lưu `localStorage` theo trình duyệt, nếu MC và thí sinh dùng chung một browser profile thì "Đăng xuất" ở tab này sẽ đăng xuất tab kia — mỗi máy 1 trình duyệt thì không bị.
