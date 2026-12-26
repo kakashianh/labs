@@ -100,6 +100,12 @@ mod tests {
             spec["paths"]["/api/v1/simulations/{simulation_id}/risk-aggregate"]["get"].is_object()
         );
         assert!(spec["paths"]["/api/v1/simulations/{simulation_id}/hotspots"]["get"].is_object());
+        // P2-09: topology adjacency endpoint
+        assert!(
+            spec["paths"]["/api/v1/simulations/{simulation_id}/adjacency"]["get"].is_object()
+        );
+        assert!(spec["components"]["schemas"]["SimulationAdjacencyResponse"].is_object());
+        assert!(spec["components"]["schemas"]["SimulationAdjacencyEdge"].is_object());
         assert!(spec["paths"]["/api/v1/simulations/{simulation_id}/floors"]["get"].is_object());
         assert!(spec["paths"]
             ["/api/v1/simulations/{simulation_id}/buildings/{building_id}/floor-states"]["get"]

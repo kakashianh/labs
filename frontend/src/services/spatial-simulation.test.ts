@@ -60,3 +60,57 @@ test('preserves backend risk levels for buildings with complete SIR data', () =>
   assert.equal(high.result?.susceptible, 80)
   assert.equal(high.result?.recovered, 5)
 })
+
+import {
+  adjacencyIsApplicable,
+  normalizeSimulationAdjacency,
+  type SimulationAdjacency,
+} from './spatial-simulation.ts'
+
+const adjacency: SimulationAdjacency = {
+  simulation_id: 'sim-1',
+  radius_m: 100,
+  building_count: 3,
+  edge_count: 2,
+  excluded_invalid_geometry_count: 0,
+  edges: [
+    { building_a_id: 'a', building_b_id: 'b', distance_m: 12.5 },
+    { building_a_id: 'b', building_b_id: 'c', distance_m: 30 },
+  ],
+}
+
+test('adjacency is applicable only to completed building-mode runs', () => {
+  assert.equal(adjacencyIsApplicable({ status: 'completed', simulation_mode: 'building' }), true)
+  assert.equal(adjacencyIsApplicable({ status: 'initialized', simulation_mode: 'building' }), false)
+  assert.equal(adjacencyIsApplicable({ status: 'completed', simulation_mode: 'floor' }), false)
+})
+
+test('normalizeSimulationAdjacency accepts a well-formed response', () => {
+  const normalized = normalizeSimulationAdjacency(adjacency, 'sim-1')
+  assert.equal(normalized.edge_count, 2)
+  assert.equal(normalized.radius_m, 100)
+})
+
+test('normalizeSimulationAdjacency rejects mismatched or malformed payloads', () => {
+  assert.throws(() => normalizeSimulationAdjacency(adjacency, 'sim-other'), /không khớp simulation/)
+  assert.throws(
+    () => normalizeSimulationAdjacency({ ...adjacency, edge_count: 5 }, 'sim-1'),
+    /số cạnh adjacency/,
+  )
+  assert.throws(
+    () => normalizeSimulationAdjacency({ ...adjacency, radius_m: 0 }, 'sim-1'),
+    /radius_m/,
+  )
+  assert.throws(
+    () =>
+      normalizeSimulationAdjacency(
+        {
+          ...adjacency,
+          edge_count: 1,
+          edges: [{ building_a_id: 'a', building_b_id: 'a', distance_m: 1 }],
+        },
+        'sim-1',
+      ),
+    /cạnh adjacency không hợp lệ/,
+  )
+})

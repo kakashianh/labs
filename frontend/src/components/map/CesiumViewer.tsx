@@ -9,7 +9,7 @@ import { buildingsToFeatureCollection, isSelectedEntityRemoved } from '../../ser
 import type { Building } from '../../types/gis'
 import SpatialSimulationControls, { type SpatialColorMetric } from '../simulation/SpatialSimulationControls'
 import FloorExplorerPanel from '../simulation/FloorExplorerPanel'
-import { getBuildingDisplayRisk, type SpatialSimulationFrame } from '../../services/spatial-simulation.ts'
+import { getBuildingDisplayRisk, type SimulationAdjacency, type SpatialSimulationFrame } from '../../services/spatial-simulation.ts'
 import { ratioBucketStyle } from '../../services/risk-colors.ts'
 import { TREE_LAYER_ANCHOR, TREE_LAYER_COUNTS, TREE_LAYER_URL } from '../../services/tree-layer.ts'
 import {
@@ -76,6 +76,9 @@ export default function CesiumViewer() {
   const [spatialMetric, setSpatialMetric] = useState<SpatialColorMetric>('risk_level')
   const [buildingLayerVisible, setBuildingLayerVisible] = useState(false)
   const [hotspotLayerVisible, setHotspotLayerVisible] = useState(false)
+  // P2-09: topology layer (adjacency edges) cho run building-mode.
+  const [topologyLayerVisible, setTopologyLayerVisible] = useState(false)
+  const [simulationAdjacency, setSimulationAdjacency] = useState<SimulationAdjacency | null>(null)
   const [selectedHotspotId, setSelectedHotspotId] = useState<string | null>(null)
   const [simulationSelectionMode, setSimulationSelectionMode] = useState(false)
   const [simulationSelectedBuildingIds, setSimulationSelectedBuildingIds] = useState<string[]>([])
@@ -626,6 +629,67 @@ export default function CesiumViewer() {
     }
   }, [spatialFrame, spatialMetric, buildingLayerVisible, selectedHotspotId, selectedBuildingId, simulationSelectedBuildingIds, loadState, lodModelCount])
 
+  // P2-09: vẽ đường nối (topology) giữa tâm footprint của từng cạnh adjacency.
+  // Entity không mang buildingId nên click vào đường nối không làm đổi selection.
+  useEffect(() => {
+    const viewer = viewerRef.current
+    const dataSource = buildingDataSourceRef.current
+    if (!viewer || viewer.isDestroyed() || !dataSource) return
+    const entities: Cesium.Entity[] = []
+
+    if (simulationAdjacency && topologyLayerVisible) {
+      const now = Cesium.JulianDate.now()
+      const centroidById = new Map<string, Cesium.Cartesian3>()
+      for (const entity of dataSource.entities.values) {
+        if (!entity?.polygon) continue
+        const propertyId = entity.properties?.buildingId?.getValue(now)
+        const buildingId = typeof propertyId === 'string' ? propertyId : entity.id
+        const positions = entity.polygon.hierarchy?.getValue(now)?.positions
+        if (!positions || positions.length === 0) continue
+        centroidById.set(buildingId, Cesium.BoundingSphere.fromPoints(positions).center)
+      }
+
+      const LINE_HEIGHT_M = 4
+      const lift = (center: Cesium.Cartesian3): Cesium.Cartesian3 => {
+        const cartographic = Cesium.Cartographic.fromCartesian(center)
+        return Cesium.Cartesian3.fromRadians(
+          cartographic.longitude,
+          cartographic.latitude,
+          LINE_HEIGHT_M,
+        )
+      }
+      const baseColor = Cesium.Color.fromCssColorString('#f8fafc').withAlpha(0.45)
+      const highlightColor = Cesium.Color.fromCssColorString('#22d3ee').withAlpha(0.95)
+      const MAX_DRAWN_EDGES = 5000
+
+      for (const edge of simulationAdjacency.edges.slice(0, MAX_DRAWN_EDGES)) {
+        const a = centroidById.get(edge.building_a_id)
+        const b = centroidById.get(edge.building_b_id)
+        if (!a || !b) continue
+        const highlighted =
+          selectedBuildingId !== null &&
+          (edge.building_a_id === selectedBuildingId || edge.building_b_id === selectedBuildingId)
+        const line = viewer.entities.add({
+          id: `topology-edge:${edge.building_a_id}:${edge.building_b_id}`,
+          properties: new Cesium.PropertyBag({ topologyEdge: true, distanceM: edge.distance_m }),
+          polyline: {
+            positions: [lift(a), lift(b)],
+            width: highlighted ? 3.5 : 1.6,
+            material: highlighted ? highlightColor : baseColor,
+          },
+        })
+        entities.push(line)
+      }
+      viewer.scene.requestRender()
+    }
+
+    return () => {
+      if (viewer.isDestroyed()) return
+      for (const entity of entities) viewer.entities.remove(entity)
+      if (entities.length > 0) viewer.scene.requestRender()
+    }
+  }, [simulationAdjacency, topologyLayerVisible, selectedBuildingId, loadState])
+
   useEffect(() => {
     const viewer = viewerRef.current
     if (!viewer || viewer.isDestroyed()) return
@@ -908,7 +972,12 @@ export default function CesiumViewer() {
         onClearSelection={clearSimulationSelection}
         onFrameChange={(frame) => { setSpatialFrame(frame); setSelectedHotspotId(null) }}
         onMetricChange={setSpatialMetric}
-        onLayerVisibilityChange={(buildings, hotspots) => { setBuildingLayerVisible(buildings); setHotspotLayerVisible(hotspots) }}
+        onAdjacencyChange={setSimulationAdjacency}
+        onLayerVisibilityChange={(buildings, hotspots, topology) => {
+          setBuildingLayerVisible(buildings)
+          setHotspotLayerVisible(hotspots)
+          setTopologyLayerVisible(topology)
+        }}
       />
       {selectedHotspotId && spatialFrame && (() => {
         const hotspot = spatialFrame.hotspots.find((item) => item.cluster_id === selectedHotspotId)
