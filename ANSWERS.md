@@ -733,3 +733,64 @@ Ngoài unit test mới (validate radius), toàn bộ 110 test lib pass — bao g
 - Trước merge: `git rev-list --count project/3D-map-medical..origin/...` = 0 (origin không có commit mới, merge không vã lại lịch sử ai).
 - Backend + Vite dev đang chạy vẫn tốt; không cần rebuild docker vì các commit merge không đổi code so với trạng thái đã build/test (merge tree = 56ffd9d tree).
 
+
+---
+
+# Footprint nâng lên LOD1: tốn disk không + có ảnh hưởng app hiện tại không? (CHƯA CODE — phân tích)
+
+## TL;DR
+
+- **Disk: gần như không đáng kể.** Hai cách làm:
+  - **Cách A — extrusion ngay trong Cesium (khuyến nghị): 0 byte disk.** Footprint trong `buildings.footprint` đã có sẵn; Cesium tự dựng khối 3D từ đa giác bằng `polygon.height/extrudedHeight` (app **đang dùng đúng cách này** cho Floor explorer schematic stack ở `CesiumViewer.tsx:857`). Nếu cần chiều cao theo building thì chỉ thêm 1 cột `height_m` DB: 387 rows × ~16 bytes ≈ **vài KB** trên Neon (hoặc suy từ `building_type` — hiện chỉ có `name` + loại, **chưa có height/levels**).
+  - **Cách B — xuất GLB LOD1:** 387 building × ~4–5 KB ≈ **1,5–2 MB tổng** nếu 1 file/building; gộp 1 GLB ≈ **0,4–0,7 MB** (tính từ 2 907 đỉnh ring của AOI + tỷ lệ 336 KB/8 676 tam giác của file cây 3D hiện có). DB chỉ thêm metadata vào bảng `building_model_assets` đã có (~1 KB/row → < 1 MB). So sánh để dễ hình dung: LOD3 pilot hiện tại **211 KB cho 1 building** (`backend/assets/lod3/lod3_building_4018212.glb`), cây 3D 241 cây = 336 KB, nguồn TUM LOD3 gốc 45 MB (không nằm trong repo).
+  - Rủi ro disk: **không có** — ngay cả 387 GLB riêng lẻ cũng chỉ bằng ~1% dung lượng file tree GLB đã có, và trivial so với Neon (đã chứa footprint geometry + 3.5 MB migrations schema).
+- **Ảnh hưởng app: có, nhưng nhỏ và cục bộ** — 6 điểm cần xử lý khi làm (mục dưới), lớn nhất là **topology polyline nâng 4 m sẽ bị nằm trong khối nhà** nếu nhà cao 6–15 m → cần nâng/hạ độ cao đường nối; và 1 building đang có LOD3 model thật sẽ bị trùng với LOD1 → ẩn LOD1 của riêng building đó.
+
+## 1. Hiện trạng dữ liệu footprint (đọc từ repo, không sửa gì)
+
+| Thành phần | Thực tế |
+|---|---|
+| Bảng `buildings` (`20261112000000_create_postgis_regions_and_buildings.sql`) | Có `id, external_id, osm_type/osm_id, region_id, name, building_type, footprint geometry(MultiPolygon,4326)` — **KHÔNG có cột `height` / `levels`** |
+| File `data/ingolstadt/processed/ingolstadt_aoi_buildings.geojson` | **387** building, 289 706 bytes (~750 B/building), properties: `building_id, osm_type, osm_id, osm_way_id, name, building` — không có height |
+| Loại nhà | `yes` 299, `house` 37, `residential` 26, `apartments` 13, `civic` 3, `church` 2, `garage` 2, còn lại school/fortress/hotel/commercial/dormitory 1–2 mỗi loại |
+| Độ phức tạp hình học | **2 907 đỉnh ring tổng cộng** (~7,5 đỉnh/building) → khối LOD1 (lăng trụ) cực nhẹ |
+| Render hiện tại | Polygon phẳng từ GeoJSON datasource, tô màu runtime theo risk/ratio buckets (`riskFillFor`), viền outline; chọn building → `SELECTED_BUILDING_FILL` |
+| Đã có sẵn tiền lệ extrusion | Floor explorer: `polygon.height = stackIndex*3, extrudedHeight = (stackIndex+1)*3` (`CesiumViewer.tsx:857-862`) — Cesium client-side tessellation, **không cần file model** |
+| LOD3 hiện có | 1 pilot building (211 KB GLB trong `backend/assets/lod3/`) + 59 building trong nguồn TUM LOD3 (45 MB GML gốc, không commit) |
+
+## 2. Tính dung lượng cụ thể cho LOD1
+
+### Cách A — Cesium extrusion (0 file)
+- Không thêm GLB, không migration nếu dùng chiều cao ước lượng theo `building` type (ví dụ house 8 m, apartments 15 m, church 18 m, default 9 m).
+- Nếu muốn chiều cao thật từ OSM: tải lại tag `height`/`building:levels` từ OSM API (dữ liệu gốc đang không lưu) → thêm cột `height_m REAL`, 387 rows ≈ **6 KB** DB.
+- Disk local: **0 byte** (chỉ sửa code TSX). Docker image: không đổi.
+
+### Cách B — GLB LOD1 (nếu muốn quản lý như asset thật)
+- Mỗi building ~7,5 đỉnh footprint + 1 chiều cao → lăng trụ ~15 side quad + 2 cap ≈ 30–45 tam giác/building.
+- GLB 1 file/building: header JSON ~1,3–1,8 KB + buffer ~2–3 KB ≈ **4–5 KB/building → 387 ≈ 1,5–2 MB**.
+- GLB gộp 1 file (tất cả 387, giống cây 3D): header 1 lần → **~0,4–0,7 MB** (so với 336 KB / 8 676 tam giác của trees GLB).
+- Bảng `building_model_assets` (đã có từ P3-01C): ~387 rows × vài trăm B → **< 1 MB** trên Neon.
+- Nếu copy vào `backend/assets/` → Docker image +~2 MB (image hiện ~35 MB).
+
+**Kết luận disk:** dù chọn cách nào cũng không phải vấn đề — nhỏ hơn bộ nhớ đệm của các file dữ liệu đã có trong repo. Chỉ có 1 lưu ý: **không** nhúng GLB base64 vào JSON response hay nhét vào PostGIS `bytea` (phình DB + chậm API) — để file trên disk rồi serve qua `/assets` như LOD3 hiện tại.
+
+## 3. Ảnh hưởng app hiện tại (nếu làm LOD1)
+
+| # | Điểm ảnh hưởng | Mức độ | Ghi chú |
+|---|---|---|---|
+| 1 | **Topology polyline nâng 4 m** (`topology-edge:*` trong `CesiumViewer.tsx`) sẽ nằm **bên trong** khối nhà cao 8–18 m | Trung bình | Đường nối vẫn hiện nhưng bị che ở giữa các cạnh (chỉ còn thấy đoạn ngoài nhà hoặc khuất hẳn). Fix: nâng độ cao polyline lên trên mái (e.g. 15–20 m) hoặc `depthTestAgainstTerrain=false` cho polylines. **Phải sửa khi làm LOD1** |
+| 2 | LOD3 pilot (1 building, `lod3_building_4018212.glb`) và LOD1 của cùng building bị **trùng chồng** | Nhỏ | Ẩn/hủy LOD1 cho building nào đang có LOD3 asset (chỉ 1 building; hoặc rule "có LOD3 → không vẽ LOD1") |
+| 3 | **Tô màu risk/ratio** hiện gán `entity.polygon.material` — khi extrude, material phủ cả mặt bên lẫn mái, alpha 0.55–0.82 vẫn đọc được bucket nhưng nhìn khác (đặc hơn, chồng nhau khi quay) | Nhỏ | Có thể chỉ tô mặt trên (`polygon.material` vẫn là 1 màu cho cả khối) hoặc giữ nguyên — nên xem thử 1 lần với 4 màu bucket đã dựng. Picking không đổi vì vẫn là polygon entity mang `buildingId` |
+| 4 | **Floor explorer schematic stack** (extrusion 3 m bands) của cùng building sẽ nằm trong khối LOD1 | Nhỏ | Ẩn LOD1 của building đang mở floor explorer (hoặc vẽ floor stack đè lên vẫn nhìn thấy nhờ outline + màu riêng) |
+| 5 | **Hiệu năng**: 387 polygon extruded (≈15–16K tam giác tự sinh), GPU đủ thoải mái; Cesium tessellate tại chỗ như floor stack đã chạy. Nếu làm **387 Model GLB rời** thì nặng hơn hẳn (387 draw calls/model, picking từng building khó, tint màu LOD3 hiện chỉ cho model đơn lẻ) | Thấp (Cách A) / Trung bình (Cách B rời) | Vì vậy **Cách A** rẻ hơn về mọi mặt; Cách B hợp nếu cần model thật/texture (LOD2+) chứ không phải LOD1 |
+| 6 | Hotspot (`clampToGround: true`), labels, regions, trees 3D, simulation/adjacency backend | Không ảnh hưởng | Không đụng backend/dữ liệu; trees nằm ngoài footprint |
+
+**Không ảnh hưởng:** API backend (nếu Cách A), DB (nếu không thêm cột height), topology API, tree layer, floor API, simulation engine, test hiện có (67 node + 110 Rust).
+
+## 4. Khuyến nghị khi làm (chờ bạn chốt)
+
+- **Chọn Cách A (Cesium extrusion)** là đủ cho "footprint nâng lên LOD1": 0 disk, không migration, giữ nguyên toàn bộ pipeline màu/picking/topology — chỉ sửa `CesiumViewer.tsx` (~10–20 dòng: set `height`/`extrudedHeight` theo `building` type hoặc cột height) + nâng độ cao polyline topology. Rủi ro thấp nhất, làm 1 buổi.
+- Nếu muốn dữ liệu chiều cao thật: có thể bổ sung script lấy tag `height`/`building:levels` từ OSM API cho 387 building (1 lần chạy) → cột `height_m` — nhỏ, sạch.
+- Nếu mục tiêu là model 3D thật có texture → đó là LOD2/LOD3 (khác LOD1 rất nhiều về dung lượng, xem 45 MB nguồn TUM cho 59 building), không nên gộp chung với câu hỏi LOD1.
+
+**Trạng thái: chỉ phân tích theo yêu cầu ("chưa code") — không sửa file code/dữ liệu nào, chỉ append mục này vào ANSWERS.md. Chờ bạn chốt A hay B (và chiều cao lấy từ đâu) rồi mới lập plan + code.**
