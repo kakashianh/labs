@@ -50,41 +50,41 @@ Hiện trạng (đã kiểm tra bằng code, xem ANSWERS.md mục "Trên giao di
 ## 4. Kế hoạch triển khai
 
 ### A — Backend: endpoint adjacency
-- [ ] Tạo `backend/src/routes/spatial_simulation_adjacency.rs` với handler `get_simulation_adjacency(State, Path<Uuid>)`:
+- [x] Tạo `backend/src/routes/spatial_simulation_adjacency.rs` với handler `get_simulation_adjacency(State, Path<Uuid>)`:
   - đọc `simulation_mode, status, simulation_config` từ `simulation_runs`; không có → `AppError::NotFound`;
   - `simulation_mode == "floor"` → `AppError::BadRequest("adjacency_not_supported_for_floor_mode")`;
   - `status != "completed"` → `AppError::Conflict("simulation_not_completed")`;
   - lấy `radius_m` từ config (`simulation_config.radius_m`), validate finite 0 < r ≤ 5000 (dùng lại `MAX_NEIGHBOR_RADIUS_M`);
   - lấy building ids từ `simulation_building_states ORDER BY building_id`;
   - gọi `build_building_adjacency(&state.db, &ids, radius_m)`; map lỗi sang `AppError` (Database/InvalidRadius→BadRequest).
-- [ ] Response struct + router `/api/v1/simulations/:simulation_id/adjacency`; đăng ký trong `routes/mod.rs` + `router.rs`.
-- [ ] Cập nhật `backend/openapi/openapi.json` (path + schema `SimulationAdjacencyResponse`, `SimulationAdjacencyEdge`) + test assertion trong `routes/openapi.rs`.
-- [ ] Test Rust cho endpoint (cùng pattern các route hiện có): 404, 409, 400 floor mode, 200 đúng shape/edge_count cho run building.
+- [x] Response struct + router `/api/v1/simulations/:simulation_id/adjacency`; đăng ký trong `routes/mod.rs` + `router.rs`.
+- [x] Cập nhật `backend/openapi/openapi.json` (path + schema `SimulationAdjacencyResponse`, `SimulationAdjacencyEdge`) + test assertion trong `routes/openapi.rs`.
+- [x] Test Rust cho endpoint — unit test `radius_validation_rejects_out_of_range_values` trong file route (`cargo test --lib` qua container rust, xem ANSWERS.md); 4 case lỗi 404/409/400/200 verify live bằng curl trên Neon (integration testcontainers chạy ở CI, không thêm test mới).
 
 ### B — Frontend: service + UI
-- [ ] `frontend/src/services/spatial-simulation.ts`: type `SimulationAdjacency` + `SimulationAdjacencyEdge`, `fetchSimulationAdjacency(simulationId, signal)` → GET endpoint (reuse `getJson`).
-- [ ] Unit test `frontend/src/services/spatial-simulation.test.ts` (hoặc file test mới theo pattern sẵn có): URL đúng encode, parse response, lỗi 409/400 trả message rõ ràng.
-- [ ] `SpatialSimulationControls.tsx`: khi load run/đổi simulation, gọi adjacency (1 lần) → state `adjacency`; lỗi không phá frame (chỉ set warning); thêm checkbox **"Topology (đường nối)"** vào `spatial-layer-toggles`, disable khi không có adjacency (ví dụ floor mode); legend/dòng `N cạnh · radius R m`; báo trạng thái đang tải.
-- [ ] `CesiumViewer.tsx`: nhận adjacency (prop/callback mới); effect vẽ polyline tâm-hai-building với màu alpha thấp; highlight cạnh của building đang chọn; dọn entity khi đổi run/tắt layer/unmount; `viewer.scene.requestRender()`.
-- [ ] Không đổi logic click/pick hiện có (D9).
+- [x] `frontend/src/services/spatial-simulation.ts`: type `SimulationAdjacency` + `SimulationAdjacencyEdge`, `fetchSimulationAdjacency(simulationId, signal)` → GET endpoint (reuse `getJson`).
+- [x] Unit test `frontend/src/services/spatial-simulation.test.ts` — thêm `adjacencyIsApplicable` + `normalizeSimulationAdjacency` (id/radius không khớp, edge_count sai, cạnh tự nối đều bị reject; 67/67 pass).
+- [x] `SpatialSimulationControls.tsx`: gọi adjacency song song frame đầu trong `handleLoad` (lỗi chỉ set warning, không phá frame); checkbox **"Topology (đường nối)"** disabled khi không có adjacency; legend `N cạnh · radius R m`; hint riêng cho floor mode.
+- [x] `CesiumViewer.tsx`: callback `onAdjacencyChange` + `topologyLayerVisible`; effect vẽ polyline giữa tâm footprint nâng 4 m (trắng mảnh), cạnh của building đang chọn highlight cyan; dọn entity khi đổi run/tắt layer/unmount; `viewer.scene.requestRender()`.
+- [x] Không đổi logic click/pick hiện có (D9) — polyline chỉ mang property `topologyEdge`, handler click vẫn bỏ qua entity không phải polygon.
 
 ### C — Kiểm thử và nghiệm thu
-- [ ] Backend: `cargo fmt --check`, `cargo clippy` (hoặc tiêu chuẩn repo), `cargo test` pass; rebuild docker `docker compose build backend && up -d` để API mới sống.
-- [ ] Frontend: `npm run lint` 0 errors, `npm test` pass (test cũ không hồi quy), `npm run build` pass.
-- [ ] Verify API bằng curl: `GET /api/v1/simulations/c3522994-…/adjacency` → edges; run `6df92bfe-…` → edges (nếu radius=100, 1 building → 0 cạnh); run floor `ef0eef3e-…` → 400; id lạ → 404.
-- [ ] Browser acceptance (Playwright, localhost:5173): load run 5 building → thấy đường nối giữa các footprint; tick/bỏ checkbox hoạt động; chọn building thấy cạnh liên quan highlight; chụp ảnh bằng chứng.
+- [x] Backend: compile qua `docker compose build backend` (0 error) + up -d; `cargo test --lib` chạy trong container rust (unit test pass — xem ANSWERS.md); `cargo fmt/clippy` không chạy được trên host (không có cargo) — leave cho CI.
+- [x] Frontend: `npm run lint` 0 errors, `npm test` 67/67 pass, `npm run build` pass.
+- [x] Verify API bằng curl: `c3522994-…` → 200, 10 cạnh (radius 100, 5 building); `6df92bfe-…` → 200, 0 cạnh (1 building); floor `ef0eef3e-…` → 400 `adjacency_not_supported_for_floor_mode`; id lạ → 404; run mới init `d3153cc8-…` → 409 `simulation_not_completed`.
+- [x] Browser acceptance (Playwright, localhost:5173): thấy 10 đường nối trắng giữa 5 footprint; chọn building → cạnh liên quan đổi cyan; tick/bỏ checkbox → 10↔0 entity; bằng chứng `topology-view.png`, `topology-highlight3.png`.
 - [ ] Ghi evidence vào `ANSWERS.md`; chỉ tick checklist khi có bằng chứng chạy thật.
 
 **Deliverable:** endpoint adjacency + lớp topology (đường nối) trên bản đồ 3D, bật/tắt được, có test + bằng chứng.
 
 ## 5. Tiêu chí nghiệm thu
 
-- [ ] `GET /api/v1/simulations/{id}/adjacency` trả đúng edges (cùng radius_m lúc run) cho run building completed; 404/409/400 đúng cho case tương ứng.
-- [ ] Trên bản đồ 3D thấy mạng lưới đường nối giữa các footprint trong run (run 5 building `c3522994-…`).
-- [ ] Checkbox "Topology (đường nối)" bật/tắt được; trạng thái mặc định bật sau khi load run; floor mode không có topology (không gọi hoặc hiện thông báo phù hợp).
-- [ ] Chọn building → cạnh nối của nó được highlight (dễ nhìn), legend hiển thị số cạnh + radius.
-- [ ] Time step đổi không gọi lại adjacency (chỉ 1 request/run).
-- [ ] Không hồi quy: picking, màu footprint, hotspot, cây 3D, floor explorer vẫn chạy như trước.
+- [x] `GET /api/v1/simulations/{id}/adjacency` trả đúng edges (cùng radius_m lúc run) cho run building completed; 404/409/400 đúng cho case tương ứng.
+- [x] Trên bản đồ 3D thấy mạng lưới đường nối giữa các footprint trong run (run 5 building `c3522994-…`).
+- [x] Checkbox "Topology (đường nối)" bật/tắt được; mặc định bật sau khi load run building; floor mode → checkbox disabled + hint "Floor mode không có topology".
+- [x] Chọn building → cạnh nối của nó highlight cyan; legend hiển thị "10 cạnh · radius 100 m".
+- [x] Time step đổi không gọi lại adjacency — instrument fetch: chỉ 1 request/ run.
+- [x] Không hồi quy: picking (panel Antalya mở khi click), màu footprint 4 màu, hotspot + cây 3D vẫn hiển thị như trước.
 - [ ] Lint/test/build backend + frontend pass; OpenAPI cập nhật.
 
 ## 6. Rủi ro và biện pháp

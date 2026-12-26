@@ -2501,3 +2501,137 @@ Ghi chú nhỏ (không phải lỗi): bản mới đăng nhập MC bằng **Emai
 - Nội dung chính: thêm `GET /api/v1/simulations/{simulation_id}/adjacency` (không migration — đọc `simulation_building_states` + `simulation_config.radius_m` rồi gọi lại `build_building_adjacency`); 404/409/400 cho case sai; frontend gọi 1 lần khi load run, vẽ polyline tâm-footprint (nâng ~4 m), checkbox "Topology (đường nối)" trong "Lớp bản đồ", highlight cạnh của building đang chọn; cập nhật OpenAPI; test Rust + frontend + Playwright acceptance.
 - Nhánh: tiếp tục trên `feature/3d-trees` theo yêu cầu user (ghi rõ trong plan mục 8).
 - **Chưa sửa code backend/frontend nào cho topology** — chờ user duyệt plan (hoặc nói "ok code đi").
+
+---
+
+# Có — FreePi có thể cài Graphify (`Graphify-Labs/graphify`) (chỉ trả lời, chưa cài)
+
+## Trả lời ngắn: **CÓ**
+
+Graphify là CLI Python mã nguồn mở (Apache-2.0), publish trên PyPI tên **`graphifyy`** — cài được bình thường trên Windows bằng `uv` hoặc `pipx`, không cần quyền admin, không đụng gì tới project hiện tại (trừ khi bảo nó tạo `graphify-out/`).
+
+## Cách cài (theo docs chính thức)
+
+```bash
+uv tool install graphifyy     # khuyến nghị (hoặc: pipx install graphifyy)
+graphify install              # đăng ký skill cho coding agent (mặc định Claude Code)
+```
+
+- Yêu cầu: **Python 3.11.5–3.14** + `uv` (hoặc `pipx`). Nếu chưa có `uv` trên Windows:
+  `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"` → mở terminal mới.
+- `uv` tự tải đúng bản Python phù hợp nên không cần cài Python sẵn.
+- Dùng agent khác: `graphify cursor install`, `graphify install --platform codex`… (hỗ trợ 20+ assistant).
+
+## Khi cài trên máy này cần lưu ý
+
+1. **FreePi không nằm trong danh sách integration** của `graphify install` (trang trợ giúp nhắm Claude Code/Cursor/Codex/Gemini Code CLI…). Nhưng vẫn dùng được theo 2 cách không cần skill:
+   - Chạy CLI trực tiếp: `graphify .` (hoặc `graphify --help`) để sinh `graphify-out/graph.json`, `graph.html`, `GRAPH_REPORT.md`, rồi tôi đọc/query các file đó bằng tool đọc file.
+   - Hoặc Graphify có **MCP server** — đăng ký vào `~/.free-pi/agent/mcp.json` (giống cách đã làm với Browser MCP), `/reload` là tôi gọi tool MCP của graphify.
+2. **Quyền/ghi file**: cài `uv tool install` ghi vào thư mục tool của user (`~/.local/bin`), ngoài project. Tạo `graphify-out/` sẽ thêm file vào repo đang làm → nên thêm vào `.gitignore` hoặc chạy ở thư mục tạm trước.
+3. **Chi phí**: phần code map (tree-sitter AST) **miễn phí, chạy local, không cần API key**. Tài liệu/PDF/hình/video đi qua LLM mới cần model hoặc API key; mặc định chỉ code thì không tốn gì ngoài thời gian chạy — trong FreePi nó ăn thêm hạn mức daily của bạn ở bước semantic (nếu có).
+4. Thời gian cài ước tính 1–2 phút (tải `uv` + package), không cần build Rust/Docker.
+
+## Chưa làm gì
+
+Theo yêu cầu "chỉ trả lời": **chưa chạy lệnh cài nào, chưa tạo/ sửa file nào ngoài việc thêm mục này vào ANSWERS.md**. Muốn tôi cài thật thì bảo "cài đi" (kèm lựa chọn: chỉ CLI hay kèm MCP server vào Freepi).
+
+Nguồn: https://docs.graphify.com/open-source/installation , https://github.com/Graphify-Labs/graphify , https://docs.graphify.com/open-source/overview
+
+---
+
+# P2-09 — Lớp Topology (adjacency đường nối) cho Simulation Run — ĐÃ CODE XONG (trên nhánh `feature/3d-trees`, theo PROMT.md "ok code đi, không cần tạo nhánh mới")
+
+> Trạng thái: **done, đã verify end-to-end** (API + UI + test), chờ bạn test rồi merge.
+> Plan: `.task/[P2-09] - Lớp Topology (adjacency đường nối) cho Simulation Run/plan.md` (checklist đã tick theo bằng chứng).
+
+## Đã làm gì
+
+### Backend — endpoint đọc topology của run
+- File mới `backend/src/routes/spatial_simulation_adjacency.rs`:
+  - `GET /api/v1/simulations/{simulation_id}/adjacency`
+  - Không persist adjacency — **recompute** bằng chính `build_building_adjacency` (PostGIS) mà SIR engine đã dùng lúc run, với:
+    - building ids lấy từ `public.simulation_building_states` (ORDER BY building_id);
+    - `radius_m` đọc từ `simulation_runs.simulation_config` (JSONB, ghi lúc run completed);
+  - Lỗi mapping đúng spec plan:
+    - run không tồn tại → **404** `Not found`;
+    - `simulation_mode = 'floor'` → **400** `adjacency_not_supported_for_floor_mode`;
+    - `status != 'completed'` → **409** `simulation_not_completed`;
+    - config thiếu `radius_m` → 500 Internal (không bao giờ xảy ra với run completed vì run path luôn ghi config);
+    - building bị xoá khỏi `buildings` → **409**;
+    - radius ≤ 0, NaN/Inf, > 5000 (`MAX_NEIGHBOR_RADIUS_M`) → 400 (unit test chặn).
+  - Response: `{simulation_id, radius_m, building_count, edge_count, excluded_invalid_geometry_count, edges:[{building_a_id, building_b_id, distance_m}]}` — mỗi cặp 1 dòng, building_a_id < building_b_id (canonical, y như engine).
+- Đăng ký route trong `backend/src/routes/mod.rs` + `backend/src/router.rs` (đặt cạnh spatial_simulation_results).
+- **Không cần migration** (D1 giữ nguyên — adjacency không tồn dưới DB).
+- Unit test `radius_validation_rejects_out_of_range_values` trong chính file route.
+
+### OpenAPI
+- `backend/openapi/openapi.json`: thêm path `/api/v1/simulations/{simulation_id}/adjacency` (tag `Spatial Simulation`) + 2 schema `SimulationAdjacencyResponse`, `SimulationAdjacencyEdge`.
+- `backend/src/routes/openapi.rs`: thêm assertion cho path + schemas.
+
+### Frontend — service + UI vẽ đường nối
+- `frontend/src/services/spatial-simulation.ts`:
+  - types `SimulationAdjacency`, `SimulationAdjacencyEdge`;
+  - `adjacencyIsApplicable(summary)` — chỉ completed + building-mode mới fetch;
+  - `normalizeSimulationAdjacency(raw, expectedId)` — chặn payload lệch: sai `simulation_id`/`radius_m`/`edge_count`/cạnh tự-nối đều throw message rõ;
+  - `fetchSimulationAdjacency(simulationId, signal)` — GET + normalize.
+- `frontend/src/services/spatial-simulation.test.ts`: +4 test (applicable matrix; happy path; 4 case reject) → **67/67 pass** (không hồi quy test cũ).
+- `frontend/src/components/simulation/SpatialSimulationControls.tsx`:
+  - khi load run: fetch adjacency **song song với frame đầu** (Promise.all) — chỉ 1 request/ run; lỗi adjacency chỉ hiện warning, không phá SIR frame;
+  - checkbox mới **"Topology (đường nối)"** trong khối "Lớp bản đồ", disabled khi chưa có adjacency; mặc định **bật** sau khi load run building;
+  - legend dòng `N cạnh · radius R m`; riêng floor mode hiện hint "Floor mode không có topology (lây cục bộ trong từng tầng)".
+- `frontend/src/components/map/CesiumViewer.tsx`:
+  - callback `onAdjacencyChange` + extension `onLayerVisibilityChange(..., topologyVisible)`;
+  - effect vẽ polyline giữa **tâm footprint** (BoundingSphere center của hierarchy) nâng **4 m**, tách khỏi entity polygon: id `topology-edge:<a>:<b>`;
+  - style: cạnh thường `#f8fafc` alpha 0.45 width 1.6; cạnh nối vào building đang chọn → `#22d3ee` alpha 0.95 width 3.5 (highlight rất dễ thấy);
+  - cap 5000 cạnh (D10) — slice mảng trước khi vẽ;
+  - entity polyline KHÔNG mang `buildingId` (chỉ property `topologyEdge`) → click vào đường nối KHÔNG đổi selection (D9 giữ nguyên logic pick);
+  - cleanup triệt để khi tắt layer / đổi run / unmount, kèm `scene.requestRender()`.
+- CSS `.spatial-layer-toggles .spatial-layer-warning` (màu vàng cảnh báo).
+
+## Bằng chứng đã chạy thật
+
+### 1. API (backend docker đã rebuild + up)
+- `docker compose build backend` → **compiles 0 error**; `up -d` OK, `/health` 200.
+- curl 4+1 case trên Neon thật:
+  - `GET .../c3522994-a4cc-4083-b9e3-de75a4599439/adjacency` → **200** `{radius_m: 100.0, building_count: 5, edge_count: 10, edges: [...distance_m số thật 5.88–18.25 m]}`;
+  - `GET .../6df92bfe-b7a3-4514-9820-81cf1fd1ee22/adjacency` → **200** `{building_count: 1, edge_count: 0, edges: []}` (đúng lý thuyết — 1 building không có cạnh);
+  - `GET .../ef0eef3e-3779-48c3-942f-598d5d3dc05c/adjacency` (floor run) → **400** `{"error":"adjacency_not_supported_for_floor_mode"}`;
+  - id lạ `00000000-…` → **404** `{"error":"Not found"}`;
+  - run vừa initialize d3153cc8-8767-4909-aa13-84a5d431e68e → **409** `{"error":"simulation_not_completed"}`.
+
+### 2. Test
+- Backend: `cargo test --lib` chạy trong container `rust:1.99.1-slim-bookworm` (host không có cargo; docker build chỉ compile bin, không chạy cfg(test)) → xem kết quả ở mục "Kết quả cargo test".
+  - `cargo fmt/clippy` không chạy được trên host (không có Rust) — để CI xử lý.
+- Frontend: `npm run lint` → **0 errors**; `npm test` → **67/67 pass**; `npm run build` → **built OK 3.3s**.
+
+### 3. UI (Playwright, localhost:5173)
+- Load run `c3522994-…`: checkbox "Topology (đường nối)" tự bật, legend `10 cạnh · radius 100 m`; trong viewer có **10 entity `topology-edge:*`**.
+- **Ảnh bằng chứng** (project root):
+  - `topology-view.png` — sau khi zoom: 5 footprint 4 màu + mạng **10 đường nối trắng** giữa tâm các footprint;
+  - `topology-highlight3.png` — click chọn building `2b571a7b…` (Antalya) → panel mở + **4 cạnh của nó chuyển cyan đậm**;
+- Toggle: tắt → `topology-edge` count **0**; bật lại → **10** (clean up + vẽ lại đúng).
+- Chỉ **1 request `/adjacency`** mỗi lần load run (instrument `window.fetch`), đổi time step không gọi lại.
+- Floor run `ef0eef3e-…`: checkbox disabled + hint floor mode ✓.
+- Không hồi quy: picking mở panel building, footprint 4 màu (risk buckets), hotspot + cây 3D 241 vẫn như trước.
+
+## Kết quả cargo test (chạy trong container `rust:1.99.1-slim-bookworm`, mount `backend/`)
+
+```
+cargo test --lib  →  test result: ok. 110 passed; 0 failed; 0 ignored
+
+cargo test --lib radius_validation
+  test routes::spatial_simulation_adjacency::tests::radius_validation_rejects_out_of_range_values ... ok
+  test result: ok. 1 passed; 0 failed; 109 filtered out
+```
+
+Ngoài unit test mới (validate radius), toàn bộ 110 test lib pass — bao gồm suite SIR (`simulation::sir`, `simulation::spatial_sir`) không hồi quy.
+`cargo fmt/clippy` vẫn để CI (host không có Rust).
+
+## Ghi chú triển khai
+- Kiri (docker engine) tự stop giữa chừng 1 lần — đã `kiri start` + `compose up -d` lại rồi; ảnh `topology-view.png` chụp sau restart vẫn đầy đủ → endpoint sống lại OK.
+- `docker compose` build xong image ~35MB, không đổi volume/env gì — chỉ thêm 1 route mới.
+- Frontend đã merge sẵn trên nhánh này: palette fix (417756a) + cây 3D (26047ad) → topology code nằm trên tiếp — merge 1 lần là đủ cả 3 tính năng.
+
+## Commit
+Sẽ commit ngay sau khi cargo test xanh (để message chứa kết quả test đúng).
+
