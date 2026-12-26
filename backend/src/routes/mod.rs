@@ -12,6 +12,7 @@ pub mod regions;
 pub mod simulations;
 pub mod spatial_hotspots;
 pub mod spatial_risk;
+pub mod spatial_simulation_adjacency;
 pub mod spatial_simulation_init;
 pub mod spatial_simulation_results;
 pub mod spatial_simulation_run;

@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import SpatialSimulationLaunch from './SpatialSimulationLaunch'
 import {
+  adjacencyIsApplicable,
+  fetchSimulationAdjacency,
   fetchSpatialSimulationFrame,
   fetchSpatialSimulationSummary,
+  type SimulationAdjacency,
   type SpatialSimulationFrame,
   type SpatialSimulationSummary,
 } from '../../services/spatial-simulation.ts'
+import { RATIO_BUCKET_LEGEND } from '../../services/risk-colors.ts'
 
 export type SpatialColorMetric = 'risk_level' | 'infection_ratio'
 
@@ -16,7 +20,8 @@ interface SpatialSimulationControlsProps {
   onClearSelection: () => void
   onFrameChange: (frame: SpatialSimulationFrame | null) => void
   onMetricChange: (metric: SpatialColorMetric) => void
-  onLayerVisibilityChange: (buildingVisible: boolean, hotspotVisible: boolean) => void
+  onLayerVisibilityChange: (buildingVisible: boolean, hotspotVisible: boolean, topologyVisible: boolean) => void
+  onAdjacencyChange: (adjacency: SimulationAdjacency | null) => void
 }
 
 function formatNumber(value: number): string {
@@ -31,6 +36,7 @@ export default function SpatialSimulationControls({
   onFrameChange,
   onMetricChange,
   onLayerVisibilityChange,
+  onAdjacencyChange,
 }: SpatialSimulationControlsProps) {
   const [collapsed, setCollapsed] = useState(false)
   const [simulationId, setSimulationId] = useState('')
@@ -43,6 +49,9 @@ export default function SpatialSimulationControls({
   const [metric, setMetric] = useState<SpatialColorMetric>('risk_level')
   const [buildingVisible, setBuildingVisible] = useState(false)
   const [hotspotVisible, setHotspotVisible] = useState(false)
+  const [topologyVisible, setTopologyVisible] = useState(false)
+  const [adjacency, setAdjacency] = useState<SimulationAdjacency | null>(null)
+  const [adjacencyError, setAdjacencyError] = useState<string | null>(null)
   const requestController = useRef<AbortController | null>(null)
   const requestVersion = useRef(0)
 
@@ -94,8 +103,12 @@ export default function SpatialSimulationControls({
     setFrame(null)
     setBuildingVisible(false)
     setHotspotVisible(false)
+    setTopologyVisible(false)
+    setAdjacency(null)
+    setAdjacencyError(null)
     onFrameChange(null)
-    onLayerVisibilityChange(false, false)
+    onAdjacencyChange(null)
+    onLayerVisibilityChange(false, false, false)
 
     try {
       const nextSummary = await fetchSpatialSimulationSummary(id, controller.signal)
@@ -106,16 +119,34 @@ export default function SpatialSimulationControls({
       if (nextSummary.time_step_count < 1) {
         throw new Error('Simulation không có time step để hiển thị.')
       }
-      const frame = await fetchSpatialSimulationFrame(id, 0, controller.signal)
+      // P2-09: topology is static per run — fetch once together with the first frame.
+      // A failure here only shows a warning; the SIR frame still loads.
+      const adjacencyPromise: Promise<SimulationAdjacency | null> = adjacencyIsApplicable(nextSummary)
+        ? fetchSimulationAdjacency(id, controller.signal).catch((failure: unknown) => {
+            if (controller.signal.aborted) return null
+            if (version !== requestVersion.current) return null
+            setAdjacencyError(
+              failure instanceof Error ? failure.message : 'Không tải được topology của run.',
+            )
+            return null
+          })
+        : Promise.resolve(null)
+      const [frame, adjacencyResult] = await Promise.all([
+        fetchSpatialSimulationFrame(id, 0, controller.signal),
+        adjacencyPromise,
+      ])
       if (controller.signal.aborted || version !== requestVersion.current) return
       setSummary(nextSummary)
       setTimeStep(0)
       setTimeValue(frame.time)
       setFrame(frame)
+      setAdjacency(adjacencyResult)
+      setTopologyVisible(adjacencyResult !== null)
       setBuildingVisible(true)
       setHotspotVisible(true)
       onFrameChange(frame)
-      onLayerVisibilityChange(true, true)
+      onAdjacencyChange(adjacencyResult)
+      onLayerVisibilityChange(true, true, adjacencyResult !== null)
     } catch (requestError) {
       if (controller.signal.aborted || version !== requestVersion.current) return
       setError(requestError instanceof Error ? requestError.message : 'Không thể tải spatial simulation.')
@@ -135,12 +166,17 @@ export default function SpatialSimulationControls({
 
   const handleBuildingVisibility = (checked: boolean) => {
     setBuildingVisible(checked)
-    onLayerVisibilityChange(checked, hotspotVisible)
+    onLayerVisibilityChange(checked, hotspotVisible, topologyVisible)
   }
 
   const handleHotspotVisibility = (checked: boolean) => {
     setHotspotVisible(checked)
-    onLayerVisibilityChange(buildingVisible, checked)
+    onLayerVisibilityChange(buildingVisible, checked, topologyVisible)
+  }
+
+  const handleTopologyVisibility = (checked: boolean) => {
+    setTopologyVisible(checked)
+    onLayerVisibilityChange(buildingVisible, hotspotVisible, checked)
   }
 
   return (
@@ -246,9 +282,17 @@ export default function SpatialSimulationControls({
               </>
             ) : (
               <>
-                <div className="spatial-ratio-gradient" />
-                <div className="spatial-risk-legend-item">Blue = lower ratio · Red = higher ratio</div>
+                {RATIO_BUCKET_LEGEND.map((item) => (
+                  <div key={item.bucket} className="spatial-risk-legend-item">
+                    <i className="spatial-risk-swatch" style={{ background: item.cssColor }} /> {item.label}
+                  </div>
+                ))}
                 <div className="spatial-risk-legend-item"><i className="spatial-risk-swatch" style={{ background: '#94a3b8' }} /> Unclassified / no data</div>
+                {frame && (
+                  <small>
+                    Ngưỡng: low ≤ {formatNumber(frame.thresholds.risk_low_max * 100)}% · medium ≤ {formatNumber(frame.thresholds.risk_medium_max * 100)}% · Source: {frame.thresholds.source} · {frame.thresholds.version}
+                  </small>
+                )}
               </>
             )}
           </section>
@@ -279,6 +323,24 @@ export default function SpatialSimulationControls({
           />
           Hotspot layer
         </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={topologyVisible}
+            disabled={!adjacency}
+            onChange={(event) => handleTopologyVisibility(event.currentTarget.checked)}
+          />
+          Topology (đường nối)
+        </label>
+        {adjacency && (
+          <small>
+            {adjacency.edge_count} cạnh · radius {formatNumber(adjacency.radius_m)} m
+          </small>
+        )}
+        {adjacencyError && <small className="spatial-layer-warning">Topology: {adjacencyError}</small>}
+        {summary && summary.simulation_mode === 'floor' && (
+          <small>Floor mode không có topology (lây cục bộ trong từng tầng).</small>
+        )}
         {!summary && <small>Tải một simulation đã completed để bật/tắt các lớp dữ liệu.</small>}
       </section>
       </div>}

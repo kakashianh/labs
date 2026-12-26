@@ -9,7 +9,9 @@ import { buildingsToFeatureCollection, isSelectedEntityRemoved } from '../../ser
 import type { Building } from '../../types/gis'
 import SpatialSimulationControls, { type SpatialColorMetric } from '../simulation/SpatialSimulationControls'
 import FloorExplorerPanel from '../simulation/FloorExplorerPanel'
-import { getBuildingDisplayRisk, type SpatialSimulationFrame } from '../../services/spatial-simulation.ts'
+import { getBuildingDisplayRisk, type SimulationAdjacency, type SpatialSimulationFrame } from '../../services/spatial-simulation.ts'
+import { ratioBucketStyle } from '../../services/risk-colors.ts'
+import { TREE_LAYER_ANCHOR, TREE_LAYER_COUNTS, TREE_LAYER_URL } from '../../services/tree-layer.ts'
 import {
   getFloorDemoColor,
   resolveFloorPick,
@@ -74,6 +76,9 @@ export default function CesiumViewer() {
   const [spatialMetric, setSpatialMetric] = useState<SpatialColorMetric>('risk_level')
   const [buildingLayerVisible, setBuildingLayerVisible] = useState(false)
   const [hotspotLayerVisible, setHotspotLayerVisible] = useState(false)
+  // P2-09: topology layer (adjacency edges) cho run building-mode.
+  const [topologyLayerVisible, setTopologyLayerVisible] = useState(false)
+  const [simulationAdjacency, setSimulationAdjacency] = useState<SimulationAdjacency | null>(null)
   const [selectedHotspotId, setSelectedHotspotId] = useState<string | null>(null)
   const [simulationSelectionMode, setSimulationSelectionMode] = useState(false)
   const [simulationSelectedBuildingIds, setSimulationSelectedBuildingIds] = useState<string[]>([])
@@ -84,6 +89,11 @@ export default function CesiumViewer() {
   const [lodModelCount, setLodModelCount] = useState(0)
   const [lodModelLoading, setLodModelLoading] = useState(false)
   const [lodModelError, setLodModelError] = useState<string | null>(null)
+  // Lớp cây xanh 3D (một model low-poly gộp sẵn, bật/tắt bằng checkbox).
+  const treeModelRef = useRef<Cesium.Model | null>(null)
+  const treeLayerVisibleRef = useRef(true)
+  const [treeLayerVisible, setTreeLayerVisible] = useState(true)
+  const [treeLayerError, setTreeLayerError] = useState<string | null>(null)
   const hotspotDataSourceRef = useRef<Cesium.GeoJsonDataSource | null>(null)
   const hotspotLoadVersionRef = useRef(0)
   // P3-02E: overlay nhãn tầng đang chọn, gắn tại centroid footprint của building.
@@ -407,6 +417,7 @@ export default function CesiumViewer() {
 
         setLoadState('ready')
         void loadLod3Models()
+        void loadTreeLayer()
         void viewer.flyTo(dataSource).catch(() => {
           // A camera flight failure should not hide successfully loaded features.
         })
@@ -492,6 +503,31 @@ export default function CesiumViewer() {
       }
     }
 
+    // Lớp cây xanh 3D: một GLB low-poly gộp sẵn (scripts/generate-trees-glb.mjs)
+    // đặt tại anchor ENU của AOI. Lỗi tải model chỉ là warning, không ảnh hưởng
+    // footprint/simulation.
+    async function loadTreeLayer() {
+      try {
+        const model = await Cesium.Model.fromGltfAsync({
+          url: TREE_LAYER_URL,
+          modelMatrix: Cesium.Transforms.eastNorthUpToFixedFrame(
+            Cesium.Cartesian3.fromDegrees(TREE_LAYER_ANCHOR.lon, TREE_LAYER_ANCHOR.lat, 0),
+          ),
+          id: 'tree-layer',
+          show: treeLayerVisibleRef.current,
+        })
+        if (controller.signal.aborted || viewer.isDestroyed()) {
+          model.destroy()
+          return
+        }
+        viewer.scene.primitives.add(model)
+        treeModelRef.current = model
+      } catch (error) {
+        if (controller.signal.aborted) return
+        setTreeLayerError(error instanceof Error ? error.message : 'Không tải được lớp cây xanh 3D.')
+      }
+    }
+
     void loadBuildingData()
 
     return () => {
@@ -507,6 +543,10 @@ export default function CesiumViewer() {
         if (!model.isDestroyed()) model.destroy()
       }
       lodModelsRef.current = []
+      if (treeModelRef.current && !treeModelRef.current.isDestroyed()) {
+        treeModelRef.current.destroy()
+      }
+      treeModelRef.current = null
       setLodModelCount(0)
       setLodModelLoading(false)
       buildingDataSourceRef.current = null
@@ -550,9 +590,12 @@ export default function CesiumViewer() {
           default: return Cesium.Color.fromCssColorString('#94a3b8').withAlpha(0.55)
         }
       }
+      // P3-02H fix: discrete buckets instead of a continuous HSL gradient —
+      // Cesium 1.147 hue-shifts the continuous colors (teal → sky-blue in the
+      // framebuffer), which read as "uncolored"; these palette hues survive.
       if (item.risk.infection_ratio !== null) {
-        const ratio = Math.max(0, Math.min(1, item.risk.infection_ratio))
-        return Cesium.Color.fromHsl(0.62 * (1 - ratio), 0.82, 0.5, 0.78)
+        const style = ratioBucketStyle(item.risk.infection_ratio, spatialFrame.thresholds)
+        return Cesium.Color.fromCssColorString(style.cssColor).withAlpha(style.alpha)
       }
       return null
     }
@@ -585,6 +628,67 @@ export default function CesiumViewer() {
       applyLod3ModelStyle(model, tint, highlightedIds.has(buildingId))
     }
   }, [spatialFrame, spatialMetric, buildingLayerVisible, selectedHotspotId, selectedBuildingId, simulationSelectedBuildingIds, loadState, lodModelCount])
+
+  // P2-09: vẽ đường nối (topology) giữa tâm footprint của từng cạnh adjacency.
+  // Entity không mang buildingId nên click vào đường nối không làm đổi selection.
+  useEffect(() => {
+    const viewer = viewerRef.current
+    const dataSource = buildingDataSourceRef.current
+    if (!viewer || viewer.isDestroyed() || !dataSource) return
+    const entities: Cesium.Entity[] = []
+
+    if (simulationAdjacency && topologyLayerVisible) {
+      const now = Cesium.JulianDate.now()
+      const centroidById = new Map<string, Cesium.Cartesian3>()
+      for (const entity of dataSource.entities.values) {
+        if (!entity?.polygon) continue
+        const propertyId = entity.properties?.buildingId?.getValue(now)
+        const buildingId = typeof propertyId === 'string' ? propertyId : entity.id
+        const positions = entity.polygon.hierarchy?.getValue(now)?.positions
+        if (!positions || positions.length === 0) continue
+        centroidById.set(buildingId, Cesium.BoundingSphere.fromPoints(positions).center)
+      }
+
+      const LINE_HEIGHT_M = 4
+      const lift = (center: Cesium.Cartesian3): Cesium.Cartesian3 => {
+        const cartographic = Cesium.Cartographic.fromCartesian(center)
+        return Cesium.Cartesian3.fromRadians(
+          cartographic.longitude,
+          cartographic.latitude,
+          LINE_HEIGHT_M,
+        )
+      }
+      const baseColor = Cesium.Color.fromCssColorString('#f8fafc').withAlpha(0.45)
+      const highlightColor = Cesium.Color.fromCssColorString('#22d3ee').withAlpha(0.95)
+      const MAX_DRAWN_EDGES = 5000
+
+      for (const edge of simulationAdjacency.edges.slice(0, MAX_DRAWN_EDGES)) {
+        const a = centroidById.get(edge.building_a_id)
+        const b = centroidById.get(edge.building_b_id)
+        if (!a || !b) continue
+        const highlighted =
+          selectedBuildingId !== null &&
+          (edge.building_a_id === selectedBuildingId || edge.building_b_id === selectedBuildingId)
+        const line = viewer.entities.add({
+          id: `topology-edge:${edge.building_a_id}:${edge.building_b_id}`,
+          properties: new Cesium.PropertyBag({ topologyEdge: true, distanceM: edge.distance_m }),
+          polyline: {
+            positions: [lift(a), lift(b)],
+            width: highlighted ? 3.5 : 1.6,
+            material: highlighted ? highlightColor : baseColor,
+          },
+        })
+        entities.push(line)
+      }
+      viewer.scene.requestRender()
+    }
+
+    return () => {
+      if (viewer.isDestroyed()) return
+      for (const entity of entities) viewer.entities.remove(entity)
+      if (entities.length > 0) viewer.scene.requestRender()
+    }
+  }, [simulationAdjacency, topologyLayerVisible, selectedBuildingId, loadState])
 
   useEffect(() => {
     const viewer = viewerRef.current
@@ -824,6 +928,21 @@ export default function CesiumViewer() {
               {lodModelLoading ? ' · đang tải model LOD3…' : ''}
             </p>
             {lodModelError && <p className="map-status-warning">LOD3: {lodModelError}</p>}
+            <label className="map-layer-toggle">
+              <input
+                type="checkbox"
+                checked={treeLayerVisible}
+                onChange={(event) => {
+                  const next = event.target.checked
+                  treeLayerVisibleRef.current = next
+                  setTreeLayerVisible(next)
+                  const model = treeModelRef.current
+                  if (model && !model.isDestroyed()) model.show = next
+                }}
+              />
+              {' '}Cây xanh 3D ({TREE_LAYER_COUNTS.total})
+            </label>
+            {treeLayerError && <p className="map-status-warning">Cây xanh 3D: {treeLayerError}</p>}
             {basemapWarning && <p className="map-status-warning">{basemapWarning}</p>}
             {skippedCount > 0 && (
               <p className="map-status-warning">
@@ -853,7 +972,12 @@ export default function CesiumViewer() {
         onClearSelection={clearSimulationSelection}
         onFrameChange={(frame) => { setSpatialFrame(frame); setSelectedHotspotId(null) }}
         onMetricChange={setSpatialMetric}
-        onLayerVisibilityChange={(buildings, hotspots) => { setBuildingLayerVisible(buildings); setHotspotLayerVisible(hotspots) }}
+        onAdjacencyChange={setSimulationAdjacency}
+        onLayerVisibilityChange={(buildings, hotspots, topology) => {
+          setBuildingLayerVisible(buildings)
+          setHotspotLayerVisible(hotspots)
+          setTopologyLayerVisible(topology)
+        }}
       />
       {selectedHotspotId && spatialFrame && (() => {
         const hotspot = spatialFrame.hotspots.find((item) => item.cluster_id === selectedHotspotId)

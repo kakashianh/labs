@@ -1947,6 +1947,47 @@
           }
         }
       }
+    },
+    "/api/v1/simulations/{simulation_id}/adjacency": {
+      "get": {
+        "tags": [
+          "Spatial Simulation"
+        ],
+        "summary": "Get building adjacency (topology) edges for a completed building-mode run",
+        "description": "Recomputes the footprint-to-footprint adjacency graph the SIR engine used, with the radius_m stored in simulation_config when the run completed. Each undirected pair appears once (canonical order). Floor-mode runs have no adjacency and return 400.",
+        "parameters": [
+          {
+            "name": "simulation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Adjacency edges for the run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimulationAdjacencyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Simulation is floor mode (adjacency_not_supported_for_floor_mode) or has no eligible building states."
+          },
+          "404": {
+            "description": "Simulation not found."
+          },
+          "409": {
+            "description": "Simulation has not completed (simulation_not_completed) or references missing buildings."
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4423,6 +4464,67 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/FloorResultItem"
+            }
+          }
+        }
+      },
+      "SimulationAdjacencyEdge": {
+        "type": "object",
+        "required": [
+          "building_a_id",
+          "building_b_id",
+          "distance_m"
+        ],
+        "properties": {
+          "building_a_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "building_b_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "distance_m": {
+            "type": "number",
+            "description": "Minimum footprint-to-footprint distance in meters."
+          }
+        }
+      },
+      "SimulationAdjacencyResponse": {
+        "type": "object",
+        "required": [
+          "simulation_id",
+          "radius_m",
+          "building_count",
+          "edge_count",
+          "excluded_invalid_geometry_count",
+          "edges"
+        ],
+        "properties": {
+          "simulation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "radius_m": {
+            "type": "number",
+            "description": "Footprint-to-footprint distance threshold stored in simulation_config."
+          },
+          "building_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "edge_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "excluded_invalid_geometry_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SimulationAdjacencyEdge"
             }
           }
         }

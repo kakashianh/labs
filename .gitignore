@@ -26,3 +26,6 @@ data/sample/processed/*.gpkg-shm
 
 # P3-00 local processing artifacts (raw OSM snapshot regenerable via manifest URL)
 build/
+
+# P2-09: rust toolchain cache từ container cargo test (local only)
+backend/.cargo-cache/

@@ -133,6 +133,21 @@ export interface SpatialHotspotsResponse {
   hotspots: SpatialHotspot[]
 }
 
+export interface SimulationAdjacencyEdge {
+  building_a_id: string
+  building_b_id: string
+  distance_m: number
+}
+
+export interface SimulationAdjacency {
+  simulation_id: string
+  radius_m: number
+  building_count: number
+  edge_count: number
+  excluded_invalid_geometry_count: number
+  edges: SimulationAdjacencyEdge[]
+}
+
 export interface SpatialBuildingView {
   building_id: string
   region_id: string
@@ -297,6 +312,52 @@ export async function fetchSpatialSimulationFrame(
     buildings,
     hotspots: hotspots.hotspots,
   }
+}
+
+/** P2-09: topology edges only exist for completed building-mode runs. */
+export function adjacencyIsApplicable(
+  summary: Pick<SpatialSimulationSummary, 'status' | 'simulation_mode'>,
+): boolean {
+  return summary.status === 'completed' && summary.simulation_mode === 'building'
+}
+
+/** Validates the adjacency response shape so a mismatched payload fails loudly. */
+export function normalizeSimulationAdjacency(
+  raw: SimulationAdjacency,
+  expectedSimulationId: string,
+): SimulationAdjacency {
+  if (raw.simulation_id !== expectedSimulationId) {
+    throw new Error('Backend trả về adjacency không khớp simulation đang chọn.')
+  }
+  if (!Number.isFinite(raw.radius_m) || raw.radius_m <= 0) {
+    throw new Error('Backend trả về radius_m không hợp lệ cho topology.')
+  }
+  if (!Array.isArray(raw.edges) || raw.edge_count !== raw.edges.length) {
+    throw new Error('Backend trả về số cạnh adjacency không khớp danh sách.')
+  }
+  for (const edge of raw.edges) {
+    if (
+      !edge ||
+      typeof edge.building_a_id !== 'string' ||
+      typeof edge.building_b_id !== 'string' ||
+      !Number.isFinite(edge.distance_m) ||
+      edge.building_a_id === edge.building_b_id
+    ) {
+      throw new Error('Backend trả về cạnh adjacency không hợp lệ.')
+    }
+  }
+  return raw
+}
+
+export async function fetchSimulationAdjacency(
+  simulationId: string,
+  signal?: AbortSignal,
+): Promise<SimulationAdjacency> {
+  const raw = await getJson<SimulationAdjacency>(
+    `/api/v1/simulations/${encodeURIComponent(simulationId)}/adjacency`,
+    signal,
+  )
+  return normalizeSimulationAdjacency(raw, simulationId)
 }
 
 export function getBuildingDisplayRisk(
